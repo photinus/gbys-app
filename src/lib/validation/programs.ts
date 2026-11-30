@@ -46,6 +46,12 @@ const programFields = {
     .max(50, "Too many required credentials.")
     .default([])
     .transform((ids) => [...new Set(ids)]),
+  /** Optional service area. Omitted = leave unchanged (update) / none (create); null or "" = clear. */
+  serviceAreaId: z
+    .string()
+    .nullish()
+    .transform((v) => (v === undefined ? undefined : v === null || v.trim() === "" ? null : v.trim()))
+    .pipe(z.union([z.undefined(), z.null(), uuid])),
 };
 
 export const createProgramSchema = z.object(programFields);

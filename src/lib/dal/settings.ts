@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { orgSettings, users } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
 import { currentInKindRateCents } from "@/lib/grant-rate";
+import { mailingAddressSchema } from "@/lib/validation/marketing";
 import {
   LOGO_MAX_BYTES,
   LOGO_TYPES,
@@ -222,6 +223,55 @@ export async function updateOrgSettings(
       tx
     );
     return { changed };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Mailing address (marketing email footer, CAN-SPAM)
+// ---------------------------------------------------------------------------
+
+/** Board only. Null when not set. */
+export async function getMailingAddress(ctx: SessionContext): Promise<string | null> {
+  requireBoard(ctx);
+  return getMailingAddressForEmail();
+}
+
+/** No-auth read for the email layer / cron worker that builds the footer. Never expose to clients. */
+export async function getMailingAddressForEmail(): Promise<string | null> {
+  const [row] = await db
+    .select({ a: orgSettings.mailingAddress })
+    .from(orgSettings)
+    .where(eq(orgSettings.id, 1))
+    .limit(1);
+  const a = row?.a?.trim();
+  return a ? a : null;
+}
+
+/** Board only. Blank clears it. Returns true when the value changed. */
+export async function setMailingAddress(ctx: SessionContext, address: string): Promise<boolean> {
+  requireBoard(ctx);
+  const next = mailingAddressSchema.parse(address);
+  return db.transaction(async (tx) => {
+    await tx.insert(orgSettings).values({ id: 1 }).onConflictDoNothing();
+    const [old] = await tx
+      .select({ a: orgSettings.mailingAddress })
+      .from(orgSettings)
+      .where(eq(orgSettings.id, 1))
+      .for("update")
+      .limit(1);
+    if ((old?.a ?? null) === next) return false;
+    await tx.update(orgSettings).set({ mailingAddress: next, updatedByUserId: ctx.userId }).where(eq(orgSettings.id, 1));
+    await writeAudit(
+      {
+        actorUserId: ctx.userId,
+        action: "settings.updated",
+        targetType: "org_settings",
+        targetId: "1",
+        metadata: { fields: ["mailingAddress"] },
+      },
+      tx
+    );
+    return true;
   });
 }
 

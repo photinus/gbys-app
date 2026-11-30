@@ -13,6 +13,7 @@ import {
   type UpdateProgramInput,
 } from "@/lib/validation/programs";
 import { DalError, isBoard, type ProgramRole, type SessionContext } from "./context";
+import { assertServiceAreaUsable } from "./service-areas";
 
 export interface ProgramOption {
   id: string;
@@ -49,6 +50,8 @@ export interface ProgramAdminRow {
   stripeOnboardingComplete: boolean;
   stripeConnected: boolean;
   requiredCredentialIds: string[];
+  serviceAreaId: string | null;
+  serviceAreaName: string | null;
   createdAt: Date;
 }
 
@@ -91,6 +94,8 @@ const adminColumns = {
   stripeOnboardingComplete: programs.stripeOnboardingComplete,
   stripeConnected: sql<boolean>`${programs.stripeAccountId} is not null`,
   requiredCredentialIds: programs.requiredCredentialIds,
+  serviceAreaId: programs.serviceAreaId,
+  serviceAreaName: sql<string | null>`(select sa.name from service_areas sa where sa.id = ${programs.serviceAreaId})`,
   createdAt: programs.createdAt,
 };
 
@@ -192,6 +197,7 @@ export async function createProgram(ctx: SessionContext, input: CreateProgramInp
     return await db.transaction(async (tx) => {
       const [dup] = await tx.select({ id: programs.id }).from(programs).where(eq(programs.slug, data.slug)).limit(1);
       if (dup) throw new DalError("INVALID", "That slug is already used by another program.");
+      await assertServiceAreaUsable(tx, data.serviceAreaId);
 
       const [row] = await tx
         .insert(programs)
@@ -202,6 +208,7 @@ export async function createProgram(ctx: SessionContext, input: CreateProgramInp
           description: data.description,
           isIndependentPartner: data.isIndependentPartner,
           requiredCredentialIds: data.requiredCredentialIds,
+          serviceAreaId: data.serviceAreaId ?? null,
         })
         .returning({ id: programs.id });
       await writeAudit(
@@ -210,7 +217,7 @@ export async function createProgram(ctx: SessionContext, input: CreateProgramInp
           action: "program.created",
           targetType: "program",
           targetId: row.id,
-          metadata: { slug: data.slug, name: data.name, isIndependentPartner: data.isIndependentPartner },
+          metadata: { slug: data.slug, name: data.name, isIndependentPartner: data.isIndependentPartner, serviceAreaId: data.serviceAreaId ?? null },
         },
         tx
       );
@@ -244,6 +251,8 @@ export async function updateProgram(ctx: SessionContext, id: string, input: Upda
         .limit(1);
       if (!before) throw new DalError("NOT_FOUND", "Program not found.");
 
+      await assertServiceAreaUsable(tx, data.serviceAreaId, before.serviceAreaId);
+
       if (data.slug !== before.slug) {
         const [dup] = await tx.select({ id: programs.id }).from(programs).where(eq(programs.slug, data.slug)).limit(1);
         if (dup) throw new DalError("INVALID", "That slug is already used by another program.");
@@ -259,6 +268,8 @@ export async function updateProgram(ctx: SessionContext, id: string, input: Upda
           isIndependentPartner: data.isIndependentPartner,
           requiredCredentialIds: data.requiredCredentialIds,
           isActive: data.isActive,
+          // undefined = leave unchanged
+          ...(data.serviceAreaId !== undefined ? { serviceAreaId: data.serviceAreaId } : {}),
         })
         .where(eq(programs.id, programId.data));
 
@@ -269,6 +280,7 @@ export async function updateProgram(ctx: SessionContext, id: string, input: Upda
       if ((before.description ?? null) !== data.description) changed.push("description");
       if (before.isIndependentPartner !== data.isIndependentPartner) changed.push("isIndependentPartner");
       if (before.isActive !== data.isActive) changed.push("isActive");
+      if (data.serviceAreaId !== undefined && (before.serviceAreaId ?? null) !== data.serviceAreaId) changed.push("serviceAreaId");
       if (JSON.stringify([...before.requiredCredentialIds].sort()) !== JSON.stringify([...data.requiredCredentialIds].sort()))
         changed.push("requiredCredentialIds");
 

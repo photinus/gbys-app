@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type DbOrTx, type DbTx } from "@/db";
 import { emailPreferenceAreas, emailPreferences, marketingSends, serviceAreas, users } from "@/db/schema";
 import type { ConsentSource, UnsubscribeSource } from "@/db/schema/marketing";
@@ -203,29 +203,8 @@ export async function updateMyEmailPreferences(
     const currentAreas = await selectedAreaIds(tx, ctx.userId);
 
     if (!data.marketingOptIn) {
-      // Opt out (or stay out). Keep the area choice so re-subscribing is easy.
-      if (before.marketingOptIn || !before.unsubscribedAt) {
-        await tx
-          .update(emailPreferences)
-          .set({ marketingOptIn: false, unsubscribedAt: before.unsubscribedAt ?? new Date(), unsubscribeSource: before.unsubscribedAt ? before.unsubscribeSource : "profile" })
-          .where(eq(emailPreferences.userId, ctx.userId));
-        if (before.marketingOptIn) {
-          await tx
-            .update(emailPreferences)
-            .set({ unsubscribedAt: new Date(), unsubscribeSource: "profile" })
-            .where(eq(emailPreferences.userId, ctx.userId));
-          await writeAudit(
-            {
-              actorUserId: ctx.userId,
-              action: "marketing.unsubscribed",
-              targetType: "email_preferences",
-              targetId: ctx.userId,
-              metadata: { source: "profile", wasOptedIn: true },
-            },
-            tx
-          );
-        }
-      }
+      // Opt out (or stay out). The area choice is kept so re-subscribing is easy.
+      await applyUnsubscribe(tx, ctx.userId, "profile", ctx.userId);
       return;
     }
 
@@ -423,5 +402,3 @@ export async function systemUnsubscribeByEmail(email: string, source: Extract<Un
 export async function listAreaChoices(): Promise<ServiceAreaRow[]> {
   return listActiveServiceAreasPublic();
 }
-
-void asc;

@@ -90,6 +90,12 @@ export const seasonInputSchema = z
     feeDollars: feeField,
     customFormSchema: customFormSchemaSchema.default([]),
     waiverVersionId: optional((v) => uuidRe.test(v), "Invalid waiver."),
+    /** Optional service area. Omitted = leave unchanged (update) / none (create); null or "" = clear. */
+    serviceAreaId: z
+      .string()
+      .nullish()
+      .transform((v) => (v === undefined ? undefined : v === null || v.trim() === "" ? null : v.trim()))
+      .pipe(z.union([z.undefined(), z.null(), uuid])),
     isActive: z.boolean().default(true),
   })
   .superRefine((v, ctx) => {
@@ -156,6 +162,8 @@ export function seasonInputFromForm(fd: FormData): SeasonInput {
     feeDollars: fdStr(fd, "feeDollars"),
     customFormSchema: customFormSchema as SeasonInput["customFormSchema"],
     waiverVersionId: fdStr(fd, "waiverVersionId"),
+    // Only present when the form renders the service-area select (absent = leave unchanged).
+    serviceAreaId: fd.has("serviceAreaId") ? fdStr(fd, "serviceAreaId") : undefined,
     isActive: fd.get("isActive") === "on",
   };
 }
