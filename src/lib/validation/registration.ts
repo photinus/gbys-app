@@ -27,6 +27,8 @@ export const registrationSubmitSchema = z.object({
   waiverVersionId: z.string().uuid("The waiver is missing. Reload the page."),
   signatureName: signatureNameSchema,
   agree: z.literal(true, { error: "You must agree to the waiver to register." }),
+  /** Optional, unchecked-by-default marketing email consent. Never required for registration. */
+  marketingOptIn: z.boolean().optional(),
 });
 
 export type RegistrationSubmitInput = z.infer<typeof registrationSubmitSchema>;

@@ -1,5 +1,6 @@
 import { Nuntly } from "@nuntly/sdk";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { linkifyLine } from "@/lib/site-text";
 
 let client: Nuntly | null = null;
 
@@ -290,4 +291,95 @@ export async function sendPaymentDisputeEmail({
     return;
   }
   await nuntly.emails.send({ from: fromAddress(), to, subject, html });
+}
+
+function marketingFromAddress() {
+  return process.env.NUNTLY_MARKETING_FROM_EMAIL || fromAddress();
+}
+
+/** One plain-text line -> escaped HTML with http(s)/mailto/email links (reuses the site-text linkifier). */
+function linkifiedHtml(line: string): string {
+  return linkifyLine(line)
+    .map((n) =>
+      n.type === "text"
+        ? escapeHtml(n.value)
+        : `<a href="${escapeHtml(n.href)}" style="color: #0f172a;" rel="noopener noreferrer">${escapeHtml(n.label)}</a>`
+    )
+    .join("");
+}
+
+/** Plain text -> paragraphs on blank lines, single newlines as <br>. Every character is escaped. */
+function plainTextToHtml(text: string): string {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .split(/\n[ \t]*\n+/)
+    .map((p) => p.replace(/^\n+|\s+$/g, ""))
+    .filter((p) => p.trim().length > 0)
+    .map((p) => `<p style="margin: 0 0 16px; line-height: 1.5;">${p.split("\n").map(linkifiedHtml).join("<br>")}</p>`)
+    .join("");
+}
+
+/**
+ * Marketing (bulk) email. NEVER use for transactional mail, and callers must have verified
+ * consent. `bodyText` is plain text: it is escaped, paragraph-split and auto-linked, never
+ * treated as HTML. Adds the CAN-SPAM footer (reason, preferences/unsubscribe link, org name,
+ * postal address) and RFC 8058 one-click List-Unsubscribe headers. Logs instead of sending
+ * when NUNTLY_API_KEY is missing. Throws on provider errors so the caller can classify them.
+ */
+export async function sendMarketingEmail({
+  to,
+  subject,
+  bodyText,
+  preferencesUrl,
+  oneClickUrl,
+  mailingAddress,
+  orgName = "Gold Beach Youth Sports",
+}: {
+  to: string;
+  subject: string;
+  bodyText: string;
+  preferencesUrl: string;
+  oneClickUrl: string;
+  mailingAddress: string;
+  orgName?: string;
+}): Promise<void> {
+  // Header-safe subject: collapse control characters/newlines.
+  const cleanSubject = subject.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 200);
+  const address = mailingAddress.replace(/\r\n?/g, "\n").trim();
+  const reason = `You are receiving this email because you opted in to marketing email from ${orgName}.`;
+
+  const html = layout(`
+        ${plainTextToHtml(bodyText)}
+        <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 28px 0 16px;">
+        <p style="color: #64748b; font-size: 12px; line-height: 1.5; margin: 0 0 8px;">${escapeHtml(reason)}</p>
+        <p style="color: #64748b; font-size: 12px; line-height: 1.5; margin: 0 0 8px;"><a href="${escapeHtml(preferencesUrl)}" style="color: #64748b;">Manage preferences / unsubscribe</a></p>
+        <p style="color: #64748b; font-size: 12px; line-height: 1.5; margin: 0;">${escapeHtml(orgName)}<br>${address.split("\n").map(escapeHtml).join("<br>")}</p>
+    `);
+  const text = [
+    bodyText.replace(/\r\n?/g, "\n").trim(),
+    "",
+    "--",
+    reason,
+    `Manage preferences / unsubscribe: ${preferencesUrl}`,
+    "",
+    orgName,
+    address,
+  ].join("\n");
+
+  const nuntly = getClient();
+  if (!nuntly) {
+    console.log(`[EMAIL not sent: NUNTLY_API_KEY missing] to=${to} subject="${cleanSubject}" marketing=true\n${text}`);
+    return;
+  }
+  await nuntly.emails.send({
+    from: marketingFromAddress(),
+    to,
+    subject: cleanSubject,
+    html,
+    text,
+    headers: {
+      "List-Unsubscribe": `<${oneClickUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    },
+  });
 }

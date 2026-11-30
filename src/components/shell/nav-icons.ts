@@ -35,6 +35,7 @@ import {
   LayoutDashboard,
   LayoutGrid,
   ListChecks,
+  Megaphone,
   ScrollText,
   Settings,
   Shield,
@@ -86,6 +87,7 @@ export const NAV_ICONS: Record<NavIconKey, LucideIcon> = {
   budgets: Target,
   reimbursements: ReceiptText,
   contacts: Contact,
+  marketing: Megaphone,
 };
 
 /** One icon per group, shown in the collapsed rail. */
