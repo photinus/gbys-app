@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { runAction, type ActionResult } from "@/lib/dal/context";
+import { adminUnsubscribeUser } from "@/lib/dal/email-preferences";
 import {
   changeOrgRole,
   deactivateUser,
@@ -47,6 +48,15 @@ export async function deactivateAction(userId: string, reason: string): Promise<
 
 export async function restoreAction(userId: string): Promise<ActionResult> {
   const result = await runAction((ctx) => restoreUser(ctx, userId));
+  if (result.ok) revalidateUser(userId);
+  return result;
+}
+
+/** Opt-out only: there is intentionally no admin action that opts someone in. */
+export async function unsubscribeMarketingAction(userId: string): Promise<ActionResult> {
+  const result = await runAction(async (ctx) => {
+    await adminUnsubscribeUser(ctx, userId);
+  });
   if (result.ok) revalidateUser(userId);
   return result;
 }

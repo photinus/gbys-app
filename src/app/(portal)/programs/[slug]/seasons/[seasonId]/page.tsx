@@ -8,6 +8,7 @@ import { SeasonStatusBadge } from "@/components/seasons/season-status-badge";
 import { buttonStyles } from "@/components/ui";
 import { DalError, requireSession } from "@/lib/dal/context";
 import { getSeasonForEdit, previewSeasonForm } from "@/lib/dal/seasons";
+import { listServiceAreas } from "@/lib/dal/service-areas";
 
 export const metadata: Metadata = { title: "Season" };
 
@@ -22,6 +23,7 @@ export default async function SeasonPage({ params }: { params: Promise<{ slug: s
     if (e instanceof DalError) notFound();
     throw e;
   }
+  const areas = data.canManage ? await listServiceAreas(ctx) : [];
   const base = `/programs/${slug}`;
 
   return (
@@ -57,6 +59,7 @@ export default async function SeasonPage({ params }: { params: Promise<{ slug: s
           waiverVersions={data.waiverVersions}
           canOrgWideWaiver={data.canOrgWideWaiver}
           liveRegistrations={data.liveRegistrations}
+          areas={areas}
         />
       ) : (
         <SeasonReadOnly data={data} preview={preview!} />

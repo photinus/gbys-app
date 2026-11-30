@@ -6,11 +6,13 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { RoleBadge, StatusBadge } from "@/components/users/badges";
+import { MarketingEmailStatus } from "@/components/users/marketing-email-status";
 import { DangerZone } from "@/components/users/danger-zone";
 import { UserProfileForm } from "@/components/users/profile-form";
 import { RolePanel } from "@/components/users/role-panel";
 import { UserAvatar } from "@/components/users/user-avatar";
 import { DalError, isBoard, requireSession } from "@/lib/dal/context";
+import { getUserEmailConsentForAdmin } from "@/lib/dal/email-preferences-admin";
 import { getUserAdmin, type CredentialStatus } from "@/lib/dal/users-admin";
 import { formatCents, formatDate, formatDateTime, formatHours } from "@/lib/format";
 import { PROGRAM_ROLE_LABELS } from "@/lib/validation/programs";
@@ -43,6 +45,8 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
     throw err;
   }
 
+  const consent = await getUserEmailConsentForAdmin(ctx, id);
+
   return (
     <div className="space-y-6">
       <div>
@@ -70,6 +74,11 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
           description={`Joined ${formatDate(u.createdAt)}${u.deactivatedAt ? ` · deactivated ${formatDate(u.deactivatedAt)}` : ""} · SMS opt-in ${u.smsOptIn ? "on" : "off"}`}
         />
         <UserProfileForm key={u.id} userId={u.id} name={u.name} email={u.email} phone={u.phone} />
+      </Card>
+
+      <Card>
+        <CardHeader title="Marketing email" description="Consent for promotional email (not receipts or registration notices)" />
+        <MarketingEmailStatus key={`${u.id}-${consent.optedIn}`} userId={u.id} name={u.name} consent={consent} />
       </Card>
 
       <Card>

@@ -6,10 +6,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { createSeasonAction, type CreatedWaiver } from "@/app/(portal)/programs/[slug]/actions";
 import { updateSeasonAction } from "@/app/(portal)/programs/[slug]/seasons/[seasonId]/actions";
+import { ServiceAreaSelect } from "@/components/programs/service-area-select";
 import { FormError } from "@/components/household/form-error";
 import { useActionForm } from "@/components/household/use-action-form";
 import { Button, Card, CardHeader, Field, Input, Select, Switch, Textarea, buttonStyles, useToast } from "@/components/ui";
 import type { SeasonEditorData, WaiverVersionRow } from "@/lib/dal/seasons";
+import type { ServiceAreaRow } from "@/lib/dal/service-areas";
 import { formatDateTime, utcToLaDateTimeInput } from "@/lib/format";
 import { FormBuilder, toBuilderFields, toDefinition, type BuilderField } from "./form-builder";
 import { FormPreview } from "./form-preview";
@@ -23,9 +25,11 @@ export interface SeasonEditorProps {
   waiverVersions: WaiverVersionRow[];
   canOrgWideWaiver: boolean;
   liveRegistrations?: number;
+  /** Active service areas for the optional area select. */
+  areas: ServiceAreaRow[];
 }
 
-export function SeasonEditor({ program, season, waiverVersions, canOrgWideWaiver, liveRegistrations = 0 }: SeasonEditorProps) {
+export function SeasonEditor({ program, season, waiverVersions, canOrgWideWaiver, liveRegistrations = 0, areas }: SeasonEditorProps) {
   const toast = useToast();
   const router = useRouter();
   const isEdit = !!season;
@@ -117,6 +121,12 @@ export function SeasonEditor({ program, season, waiverVersions, canOrgWideWaiver
                 className={feeLocked ? "opacity-60" : undefined}
               />
             </Field>
+            <ServiceAreaSelect
+              areas={areas}
+              value={season?.serviceAreaId ?? null}
+              currentName={season?.serviceAreaName}
+              hint="Where this season takes place. Informational for now; it does not hide the season from anyone. A season's area overrides the program's."
+            />
             <div className="flex items-end pb-2">
               <label className="flex items-center gap-2.5 text-sm font-medium text-charcoal">
                 <Switch name="isActive" defaultChecked={season?.isActive ?? true} />
