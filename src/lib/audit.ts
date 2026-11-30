@@ -177,7 +177,17 @@ export type AuditAction =
   | "program_site.address_updated"
   | "program_site.image_updated"
   | "program_site.image_removed"
-  | "program.listing_updated";
+  | "program.listing_updated"
+  | "marketing.consent_updated"
+  | "marketing.unsubscribed"
+  | "marketing.campaign_created"
+  | "marketing.campaign_updated"
+  | "marketing.campaign_test_sent"
+  | "marketing.campaign_queued"
+  | "marketing.campaign_cancelled"
+  | "cron.marketing_run"
+  | "service_area.created"
+  | "service_area.updated";
 
 export type AuditTarget =
   | "athlete"
@@ -231,7 +241,10 @@ export type AuditTarget =
   | "fin_gift"
   | "fin_receipt"
   | "fin_budget"
-  | "program_site";
+  | "program_site"
+  | "email_preferences"
+  | "marketing_campaign"
+  | "service_area";
 
 export async function writeAudit(
   e: {

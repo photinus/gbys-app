@@ -24,6 +24,8 @@ export const orgSettings = pgTable(
     ein: text("ein"),
     supportEmail: text("support_email"),
     websiteUrl: text("website_url"),
+    // Physical mailing address printed in every marketing email footer (CAN-SPAM). Required to queue a campaign.
+    mailingAddress: text("mailing_address"),
     // Null = fall back to env DEFAULT_IN_KIND_HOURLY_RATE_CENTS (then 3349).
     inKindHourlyRateCents: integer("in_kind_hourly_rate_cents"),
     inKindRateSource: text("in_kind_rate_source"), // e.g. "Independent Sector 2025, Oregon"

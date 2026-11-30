@@ -11,4 +11,5 @@ export * from "./contact";
 export * from "./teams";
 export * from "./finance";
 export * from "./sites";
+export * from "./marketing";
 export * from "./relations";
