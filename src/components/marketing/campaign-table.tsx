@@ -38,7 +38,7 @@ export function CampaignTable({ rows }: { rows: CampaignRow[] }) {
       <TBody>
         {rows.map((c) => {
           const { sent, failed } = counts(c);
-          const queued = c.status !== "draft" && c.status !== "cancelled" || c.recipientCount > 0;
+          const queued = c.recipientCount > 0; // snapshot taken at queue time
           return (
             <TR key={c.id} data-testid="campaign-row">
               <TD className="max-w-[280px] pl-2">

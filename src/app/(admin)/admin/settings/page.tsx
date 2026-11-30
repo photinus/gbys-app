@@ -3,9 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { Card, CardHeader } from "@/components/ui/card";
+import { MailingAddressForm, ServiceAreasManager } from "@/components/settings/marketing-settings";
 import { LogoCard, ProfileForm, RateForm } from "@/components/settings/settings-forms";
 import { isBoard, requireSession } from "@/lib/dal/context";
-import { getOrgSettings } from "@/lib/dal/settings";
+import { listServiceAreas } from "@/lib/dal/service-areas";
+import { getMailingAddress, getOrgSettings } from "@/lib/dal/settings";
 import { formatDateTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -14,7 +16,11 @@ export const dynamic = "force-dynamic";
 export default async function SettingsPage() {
   const ctx = await requireSession("/admin/settings");
   if (!isBoard(ctx)) notFound();
-  const s = await getOrgSettings(ctx);
+  const [s, mailingAddress, areas] = await Promise.all([
+    getOrgSettings(ctx),
+    getMailingAddress(ctx),
+    listServiceAreas(ctx, { includeInactive: true }),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -45,6 +51,19 @@ export default async function SettingsPage() {
           description={`Current rate for new entries: $${(s.effectiveRateCents / 100).toFixed(2)}/hour${s.inKindHourlyRateCents === null ? " (default)" : ""}`}
         />
         <RateForm settings={s} />
+      </Card>
+
+      <Card>
+        <CardHeader
+          title="Mailing address for marketing email"
+          description="Required by CAN-SPAM in every marketing email footer"
+        />
+        <MailingAddressForm key={mailingAddress ?? "none"} address={mailingAddress} />
+      </Card>
+
+      <Card>
+        <CardHeader title="Service areas" description="Geographic areas families can follow, used to target marketing email" />
+        <ServiceAreasManager areas={areas} />
       </Card>
 
       <Link

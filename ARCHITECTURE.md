@@ -27,8 +27,10 @@ gbys-platform/
 │   │       ├── webhooks/
 │   │       │   ├── stripe/       # PaymentIntent, Refund & Connect account webhooks
 │   │       │   └── nuntly/       # Email delivered & bounced event webhooks
+│   │       ├── unsubscribe/[token]/  # RFC 8058 one-click unsubscribe (POST only; GET redirects)
 │   │       └── cron/
-│   │           └── compliance/   # Daily Railway cron for expiring credentials
+│   │           ├── compliance/   # Daily Railway cron for expiring credentials
+│   │           └── marketing/    # 5-minute Railway cron: throttled marketing email send batches
 │   ├── db/
 │   │   ├── index.ts              # PostgreSQL pool & Drizzle client
 │   │   ├── seed.ts               # Initial credential_definitions & sample resources
@@ -67,3 +69,10 @@ gbys-platform/
    - Target: `POST https://${{web.RAILWAY_PRIVATE_DOMAIN}}/api/cron/compliance`
    - Auth: `Authorization: Bearer ${CRON_SECRET}`
    - Behavior: Marks credentials with `expiresAt < now()` as `expired`, sends 30-day and 7-day expiration warning emails via Nuntly, and alerts program admins if an active coach loses compliance.
+4. **`cron-marketing` (Railway Cron Service):**
+   - Schedule: `*/5 * * * *`
+   - Target: `POST https://${{web.RAILWAY_PRIVATE_DOMAIN}}/api/cron/marketing`
+   - Auth: `Authorization: Bearer ${CRON_SECRET}` (shared helper `src/lib/cron-auth.ts`, also used by the other cron routes)
+   - Behavior: Claims up to `MARKETING_BATCH_SIZE` (default 50) pending `marketing_sends` from queued/sending campaigns, re-checks consent for each recipient, mints a per-email unsubscribe token (only its hash is stored), and sends sequentially (~200 ms apart) through Nuntly with the CAN-SPAM footer (org postal address from `org_settings.mailing_address`) and `List-Unsubscribe` / `List-Unsubscribe-Post` headers. Failed sends retry up to 3 attempts; stuck "sending" rows are re-claimed after 15 minutes. Finished campaigns are marked `sent` and each run that does work writes a `cron.marketing_run` audit entry. Returns `{ claimed, sent, failed, finalized }`.
+   - Optional env: `MARKETING_BATCH_SIZE` (default 50, max 500), `NUNTLY_MARKETING_FROM_EMAIL` (sender for marketing mail only; falls back to `NUNTLY_FROM_EMAIL`).
+   - Public unsubscribe routes (no auth; the unguessable per-email token is the credential): `/email-preferences/[token]` (GET has no side effects; actions can only opt out or narrow areas, never opt in) and `POST /api/unsubscribe/[token]` (one-click; identical answer for unknown tokens, GET redirects to the preferences page). Spam complaints from the Nuntly webhook also unsubscribe the address.
