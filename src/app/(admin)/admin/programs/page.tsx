@@ -5,6 +5,7 @@ import { NewProgramButton } from "@/components/programs/new-program-modal";
 import { ProgramTable } from "@/components/programs/program-table";
 import { isBoard, requireSession } from "@/lib/dal/context";
 import { listCredentialOptions, listProgramsAdmin } from "@/lib/dal/programs";
+import { listServiceAreas } from "@/lib/dal/service-areas";
 
 export const metadata: Metadata = { title: "Programs" };
 
@@ -12,7 +13,11 @@ export default async function ProgramsPage() {
   const ctx = await requireSession("/admin/programs");
   if (!isBoard(ctx)) notFound();
 
-  const [rows, credentials] = await Promise.all([listProgramsAdmin(ctx), listCredentialOptions(ctx)]);
+  const [rows, credentials, areas] = await Promise.all([
+    listProgramsAdmin(ctx),
+    listCredentialOptions(ctx),
+    listServiceAreas(ctx),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -26,7 +31,7 @@ export default async function ProgramsPage() {
         <CardHeader
           title="All programs"
           description="Manage opens the program hub: seasons, registrations, rosters, emergency sheets and volunteer roles. Inactive programs are hidden from sign-up dropdowns but keep their history"
-          action={<NewProgramButton credentials={credentials} />}
+          action={<NewProgramButton credentials={credentials} areas={areas} />}
         />
         <ProgramTable rows={rows} />
       </Card>

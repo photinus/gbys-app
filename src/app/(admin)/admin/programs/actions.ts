@@ -22,6 +22,8 @@ function programFields(fd: FormData) {
     description: str(fd, "description"),
     isIndependentPartner: bool(fd, "isIndependentPartner"),
     requiredCredentialIds: fd.getAll("requiredCredentialId").map(String),
+    // Absent (form without the select) = leave unchanged; "" = clear.
+    serviceAreaId: fd.has("serviceAreaId") ? str(fd, "serviceAreaId") : undefined,
   };
 }
 

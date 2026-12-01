@@ -8,10 +8,12 @@ import { createProgramAction } from "@/app/(admin)/admin/programs/actions";
 import { FormError } from "@/components/household/form-error";
 import { useActionForm } from "@/components/household/use-action-form";
 import type { CredentialOption } from "@/lib/dal/programs";
+import type { ServiceAreaRow } from "@/lib/dal/service-areas";
 import { CredentialPicker } from "./credential-picker";
+import { ServiceAreaSelect } from "./service-area-select";
 import { slugify } from "./slugify";
 
-export function NewProgramButton({ credentials }: { credentials: CredentialOption[] }) {
+export function NewProgramButton({ credentials, areas }: { credentials: CredentialOption[]; areas: ServiceAreaRow[] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -24,13 +26,21 @@ export function NewProgramButton({ credentials }: { credentials: CredentialOptio
         title="New program"
         description="Programs scope rosters, shifts and coach roles. You can edit everything later."
       >
-        <NewProgramForm credentials={credentials} onDone={() => setOpen(false)} />
+        <NewProgramForm credentials={credentials} areas={areas} onDone={() => setOpen(false)} />
       </Modal>
     </>
   );
 }
 
-function NewProgramForm({ credentials, onDone }: { credentials: CredentialOption[]; onDone: () => void }) {
+function NewProgramForm({
+  credentials,
+  areas,
+  onDone,
+}: {
+  credentials: CredentialOption[];
+  areas: ServiceAreaRow[];
+  onDone: () => void;
+}) {
   const toast = useToast();
   const router = useRouter();
   const { state, pending, onSubmit } = useActionForm(createProgramAction);
@@ -82,6 +92,7 @@ function NewProgramForm({ credentials, onDone }: { credentials: CredentialOption
         </Label>
         <Switch id="new-partner" name="isIndependentPartner" />
       </div>
+      <ServiceAreaSelect areas={areas} value={null} />
       <CredentialPicker options={credentials} />
       <FormError state={state} />
       <div className="flex justify-end gap-2.5 pt-1">

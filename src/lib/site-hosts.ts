@@ -79,7 +79,7 @@ export const RESERVED_PATH_SEGMENTS = new Set([
   "household", "media", "programs", "register", "registrations", "reimbursements", "schedule",
   "sign-in", "sign-up", "sign-out", "sites", "teams", "volunteer", "manifest.webmanifest",
   "embed.js", "icons", "sw.js", "favicon.ico", "robots.txt", "sitemap.xml", "_next", "privacy",
-  "terms", "help", "about", "login", "logout", "account", "settings", "static", "public", "www",
+  "terms", "email-preferences", "unsubscribe", "help", "about", "login", "logout", "account", "settings", "static", "public", "www",
 ]);
 
 export function isValidPathSlug(slug: string): boolean {

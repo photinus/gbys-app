@@ -38,6 +38,7 @@ export async function submitRegistrationAction(
         waiverVersionId: str(formData, "waiverVersionId"),
         signatureName: str(formData, "signatureName"),
         agree: formData.get("agree") === "on",
+        marketingOptIn: formData.get("marketingOptIn") === "on",
       },
       { ipAddress: clientIp(h), userAgent: h.get("user-agent") },
     ),

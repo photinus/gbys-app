@@ -140,3 +140,10 @@ export function canManageFacilities(ctx: SessionContext): boolean {
 export function hasTeams(ctx: SessionContext): boolean {
   return ctx.teamStaff.length > 0;
 }
+
+// ---- Marketing email -------------------------------------------------------------
+
+/** Create, test, queue and cancel marketing campaigns; manage service areas. Board only. */
+export function canSendMarketing(ctx: SessionContext): boolean {
+  return isBoard(ctx);
+}

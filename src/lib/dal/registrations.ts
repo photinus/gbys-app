@@ -20,6 +20,7 @@ import { registrationSubmitSchema } from "@/lib/validation/registration";
 import { paymentRouteFor } from "@/lib/stripe";
 import { hashWaiverBody } from "@/lib/waiver";
 import { DalError, type SessionContext } from "./context";
+import { setConsentFromRegistration } from "./email-preferences";
 import { canViewSeasonRoster } from "./permissions";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -586,6 +587,12 @@ export async function submitRegistration(
           userAgent,
         })
         .returning({ id: signedWaivers.id });
+
+      // Optional marketing email consent (same transaction; a no-op when already opted in or
+      // previously unsubscribed by complaint). Never blocks registration.
+      if (data.marketingOptIn === true) {
+        await setConsentFromRegistration(tx, ctx.userId, { ip: ipAddress, userAgent });
+      }
 
       // 9. Audit.
       await writeAudit(

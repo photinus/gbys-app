@@ -5,6 +5,7 @@ import { InactiveProgramBanner } from "@/components/programs/inactive-banner";
 import { SeasonEditor } from "@/components/seasons/season-editor";
 import { DalError, requireSession } from "@/lib/dal/context";
 import { getNewSeasonContext } from "@/lib/dal/seasons";
+import { listServiceAreas } from "@/lib/dal/service-areas";
 
 export const metadata: Metadata = { title: "New season" };
 
@@ -18,6 +19,7 @@ export default async function NewSeasonPage({ params }: { params: Promise<{ slug
     if (e instanceof DalError) notFound();
     throw e;
   }
+  const areas = await listServiceAreas(ctx);
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       {!data.program.isActive ? <InactiveProgramBanner /> : null}
@@ -28,7 +30,12 @@ export default async function NewSeasonPage({ params }: { params: Promise<{ slug
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-charcoal">New season</h1>
         <p className="mt-1 text-sm text-stone-500">Set the dates, fee, waiver and questions. You can change most of this later.</p>
       </div>
-      <SeasonEditor program={data.program} waiverVersions={data.waiverVersions} canOrgWideWaiver={data.canOrgWideWaiver} />
+      <SeasonEditor
+        program={data.program}
+        waiverVersions={data.waiverVersions}
+        canOrgWideWaiver={data.canOrgWideWaiver}
+        areas={areas}
+      />
     </div>
   );
 }

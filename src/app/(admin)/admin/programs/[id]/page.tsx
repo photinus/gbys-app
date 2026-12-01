@@ -12,6 +12,7 @@ import { FeePreview } from "@/components/payments-setup/fee-preview";
 import { PlatformFeeForm } from "@/components/payments-setup/platform-fee-form";
 import { DalError, isBoard, requireSession } from "@/lib/dal/context";
 import { getProgramAdmin, listCredentialOptions, listProgramRoles } from "@/lib/dal/programs";
+import { listServiceAreas } from "@/lib/dal/service-areas";
 import { getSiteSummary } from "@/lib/dal/program-sites-admin";
 import { getProgramHub } from "@/lib/dal/seasons";
 import { getPaymentSetup } from "@/lib/dal/stripe-connect";
@@ -31,13 +32,14 @@ export default async function ProgramDetailPage({ params }: { params: Promise<{ 
     if (err instanceof DalError && err.code === "NOT_FOUND") notFound();
     throw err;
   }
-  const [credentials, roles, hub, roleSummary, payments, siteSummary] = await Promise.all([
+  const [credentials, roles, hub, roleSummary, payments, siteSummary, areas] = await Promise.all([
     listCredentialOptions(ctx, id),
     listProgramRoles(ctx, id),
     getProgramHub(ctx, program.slug),
     getProgramRoleSummary(ctx, id),
     getPaymentSetup(ctx, id),
     getSiteSummary(ctx, id),
+    listServiceAreas(ctx),
   ]);
   const base = `/programs/${program.slug}`;
   const activeSeasons = hub.seasons.filter((s) => s.isActive);
@@ -160,7 +162,11 @@ export default async function ProgramDetailPage({ params }: { params: Promise<{ 
       <Card>
         <CardHeader title="Program details" description="Changes are audited" />
         {/* key resets uncontrolled fields after a successful save/revalidate */}
-        <ProgramEditForm key={`${program.id}-${program.slug}-${program.isActive}`} program={program} credentials={credentials} />
+        <ProgramEditForm key={`${program.id}-${program.slug}-${program.isActive}-${program.serviceAreaId ?? ""}`}
+          program={program}
+          credentials={credentials}
+          areas={areas}
+        />
       </Card>
 
       <Card>

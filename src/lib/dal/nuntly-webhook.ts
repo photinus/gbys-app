@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { users, webhookEvents } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
+import { systemUnsubscribeByEmail } from "./email-preferences";
 
 /**
  * Nuntly bounce webhook processing (system actor).
@@ -116,6 +117,9 @@ export async function processNuntlyEvent(rawBody: string): Promise<NuntlyResult>
 
     let marked = 0;
     for (const email of recipientsOf(data)) {
+      // A spam complaint also withdraws marketing consent (idempotent). A failure here rolls the
+      // event row back and the route answers 500, so Nuntly retries the delivery.
+      if (type === "email.complained") await systemUnsubscribeByEmail(email, "complaint");
       const rows = await tx
         .update(users)
         .set({ emailBounced: true })

@@ -45,7 +45,8 @@ export type NavIconKey =
   | "donations"
   | "budgets"
   | "reimbursements"
-  | "contacts";
+  | "contacts"
+  | "marketing";
 
 export interface NavItem {
   label: string;
@@ -204,6 +205,7 @@ export function getNavGroups(orgRole: OrgRole, opts: NavOptions = {}): NavGroup[
         { label: "Compliance", href: "/admin/compliance", icon: "compliance" },
         { label: "Volunteer roles", href: "/admin/volunteer-roles", icon: "volunteerRoles" },
         { label: "Hours review", href: "/admin/hours", icon: "hoursReview" },
+        { label: "Email campaigns", href: "/admin/marketing", icon: "marketing" },
       ]),
       admin("admin-programs", "Programs & facilities", "operations", [
         { label: "Programs", href: "/admin/programs", icon: "programs" },

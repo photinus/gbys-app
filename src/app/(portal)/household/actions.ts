@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
+import { getClientIp } from "@/lib/client-ip";
 import { runAction, type ActionResult } from "@/lib/dal/context";
 import {
   acceptGuardianInvite,
@@ -13,8 +15,10 @@ import {
   updateMyProfile,
   type AthleteDetail,
 } from "@/lib/dal/households";
+import { updateMyEmailPreferences } from "@/lib/dal/email-preferences";
 import { removeAthletePhoto, removeMyAvatar, uploadAthletePhoto, uploadMyAvatar } from "@/lib/dal/photos";
 import { athleteSchema, inviteSchema, profileSchema } from "@/lib/validation/household";
+import { emailPreferenceInputSchema } from "@/lib/validation/marketing";
 
 // Inputs are validated with zod here (and again, defensively, inside the DAL).
 // Authorization is enforced by the DAL itself.
@@ -158,5 +162,24 @@ export async function uploadAvatarAction(formData: FormData): Promise<ActionResu
 export async function removeAvatarAction(): Promise<ActionResult> {
   const res = await runAction((ctx) => removeMyAvatar(ctx));
   if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+
+// ---- Marketing email preferences (the user's own opt-in / opt-out and area choice) ----
+export async function updateEmailPreferencesAction(input: {
+  marketingOptIn: boolean;
+  allAreas: boolean;
+  areaIds: string[];
+}): Promise<ActionResult> {
+  const h = await headers();
+  const res = await runAction(async (ctx) => {
+    const parsed = emailPreferenceInputSchema.parse(input);
+    await updateMyEmailPreferences(ctx, parsed, {
+      source: "profile",
+      ip: getClientIp(h),
+      userAgent: h.get("user-agent"),
+    });
+  });
+  if (res.ok) revalidatePath("/household");
   return res;
 }

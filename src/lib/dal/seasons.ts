@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { ZodType } from "zod";
 import { db } from "@/db";
-import { programs, registrations, seasons, teamStaff, teams, users, waiverVersions } from "@/db/schema";
+import { programs, registrations, seasons, serviceAreas, teamStaff, teams, users, waiverVersions } from "@/db/schema";
 import type { CustomFormField } from "@/db/schema/programs";
 import { writeAudit } from "@/lib/audit";
 import { laDateTimeInputToUtc } from "@/lib/format";
@@ -17,6 +17,7 @@ import {
   type WaiverVersionInput,
 } from "@/lib/validation/seasons";
 import { DalError, isBoard, type SessionContext } from "./context";
+import { assertServiceAreaUsable } from "./service-areas";
 import {
   assertProgramReachable,
   canManageProgram,
@@ -118,6 +119,8 @@ export interface SeasonEditorData {
     baseFeeCents: number;
     waiverVersionId: string | null;
     customFormSchema: CustomFormField[];
+    serviceAreaId: string | null;
+    serviceAreaName: string | null;
     isActive: boolean;
     status: SeasonStatus;
   };
@@ -396,6 +399,8 @@ function seasonValues(data: SeasonData) {
     baseFeeCents: data.baseFeeCents,
     waiverVersionId: data.waiverVersionId,
     customFormSchema: data.customFormSchema as CustomFormField[],
+    // undefined = leave unchanged on update / none on create
+    serviceAreaId: data.serviceAreaId,
     isActive: data.isActive,
   };
 }
@@ -419,6 +424,7 @@ export async function createSeason(
       .limit(1);
     if (!p) throw new DalError("NOT_FOUND", "Program not found.");
     await assertWaiverUsable(tx, programId, values.waiverVersionId);
+    await assertServiceAreaUsable(tx, values.serviceAreaId);
 
     const [row] = await tx.insert(seasons).values({ programId, ...values }).returning({ id: seasons.id });
     await writeAudit(
@@ -433,6 +439,7 @@ export async function createSeason(
           baseFeeCents: data.baseFeeCents,
           fieldCount: data.customFormSchema.length,
           waiverVersionId: data.waiverVersionId,
+          serviceAreaId: data.serviceAreaId ?? null,
         },
       },
       tx
@@ -460,6 +467,7 @@ export async function updateSeason(ctx: SessionContext, seasonId: string, input:
     const [before] = await tx.select().from(seasons).where(eq(seasons.id, seasonId)).for("update").limit(1);
     if (!before) throw new DalError("NOT_FOUND", "Season not found.");
     await assertWaiverUsable(tx, before.programId, values.waiverVersionId);
+    await assertServiceAreaUsable(tx, values.serviceAreaId, before.serviceAreaId);
 
     const [{ n }] = await tx
       .select({ n: sql<number>`count(*)`.mapWith(Number) })
@@ -509,6 +517,7 @@ export async function updateSeason(ctx: SessionContext, seasonId: string, input:
     diff("baseFeeCents", before.baseFeeCents, values.baseFeeCents);
     diff("waiverVersionId", before.waiverVersionId ?? null, values.waiverVersionId);
     diff("customFormSchema", canonFields(before.customFormSchema), canonFields(values.customFormSchema));
+    if (values.serviceAreaId !== undefined) diff("serviceAreaId", before.serviceAreaId ?? null, values.serviceAreaId);
     diff("isActive", before.isActive, values.isActive);
     if (changed.length === 0) return;
 
@@ -554,6 +563,15 @@ export async function getSeasonForEdit(
     .from(registrations)
     .where(and(eq(registrations.seasonId, s.id), isNull(registrations.deletedAt)));
   const waivers = await listWaiverVersions(ctx, program.id);
+  const areaName = s.serviceAreaId
+    ? (
+        await db
+          .select({ name: serviceAreas.name })
+          .from(serviceAreas)
+          .where(eq(serviceAreas.id, s.serviceAreaId))
+          .limit(1)
+      )[0]?.name ?? null
+    : null;
 
   return {
     program: { id: program.id, slug: program.slug, name: program.name, isActive: program.isActive },
@@ -572,6 +590,8 @@ export async function getSeasonForEdit(
       baseFeeCents: s.baseFeeCents,
       waiverVersionId: s.waiverVersionId,
       customFormSchema: s.customFormSchema,
+      serviceAreaId: s.serviceAreaId,
+      serviceAreaName: areaName,
       isActive: s.isActive,
       status: computeSeasonStatus(s),
     },

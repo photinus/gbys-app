@@ -36,7 +36,14 @@ function cleanAnswers(season: RegistrationSeason, answers: Answers): Answers {
   return out;
 }
 
-export function RegisterStepper({ seasons }: { seasons: RegistrationSeason[] }) {
+export function RegisterStepper({
+  seasons,
+  alreadySubscribed = false,
+}: {
+  seasons: RegistrationSeason[];
+  /** When true the marketing checkbox is not shown (user is already opted in). */
+  alreadySubscribed?: boolean;
+}) {
   const router = useRouter();
   const [seasonId, setSeasonId] = useState(seasons[0]?.seasonId ?? "");
   const [athleteId, setAthleteId] = useState("");
@@ -283,6 +290,23 @@ export function RegisterStepper({ seasons }: { seasons: RegistrationSeason[] }) 
             />
             <span>I have read and agree to this waiver on behalf of {athlete?.name ?? "my athlete"}.</span>
           </label>
+          {alreadySubscribed ? null : (
+            <label className="flex items-start gap-3 text-sm text-charcoal">
+              <input
+                type="checkbox"
+                name="marketingOptIn"
+                defaultChecked={false}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-charcoal"
+              />
+              <span>
+                Send me news about new GBYS programs and events (optional)
+                <span className="mt-0.5 block text-xs text-stone-500">
+                  Not required to register. You can choose specific areas later in your Household settings, and
+                  unsubscribe any time. Account and registration emails are always sent.
+                </span>
+              </span>
+            </label>
+          )}
           <Field
             label="Type your full legal name to sign"
             hint="This typed name is your electronic signature."

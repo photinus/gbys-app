@@ -13,6 +13,7 @@ import {
   check,
 } from "drizzle-orm/pg-core";
 import { users } from "./auth";
+import { serviceAreas } from "./marketing";
 
 export const programRoleEnum = pgEnum("program_role", [
   "program_admin",
@@ -55,6 +56,8 @@ export const programs = pgTable("programs", {
   // false = seasons are hidden from the main GBYS landing page and dashboard suggestions;
   // they are reachable only from the program's own home page (or a direct /register link).
   listOnMainSite: boolean("list_on_main_site").notNull().default(true),
+  // Optional geographic service area (drives area-targeted marketing); null = not area-specific.
+  serviceAreaId: uuid("service_area_id").references(() => serviceAreas.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
 });
@@ -101,6 +104,7 @@ export const seasons = pgTable(
       .$type<CustomFormField[]>()
       .notNull()
       .default([]),
+    serviceAreaId: uuid("service_area_id").references(() => serviceAreas.id),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })

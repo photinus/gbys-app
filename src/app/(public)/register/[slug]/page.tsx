@@ -6,6 +6,7 @@ import { RegisterStepper } from "@/components/registration/register-stepper";
 import { closesLabel, eligibilityLabel, feeLabel, seasonDatesLabel } from "@/components/registration/format";
 import { Badge, buttonStyles, Card, EmptyState } from "@/components/ui";
 import { getSessionContext } from "@/lib/dal/context";
+import { getMyEmailPreferences } from "@/lib/dal/email-preferences";
 import { getRegistrationPage } from "@/lib/dal/registrations";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,8 @@ export default async function RegisterPage({ params }: { params: Params }) {
   const page = await getRegistrationPage(ctx, slug);
   if (!page) notFound();
   const { program, seasons } = page;
+  // Only offer the marketing checkbox to users who are not already subscribed.
+  const alreadySubscribed = ctx && seasons.length > 0 ? (await getMyEmailPreferences(ctx)).marketingOptIn : false;
 
   return (
     <main className="mx-auto w-full max-w-3xl space-y-6 px-4 pb-10 pt-4 sm:px-8">
@@ -73,7 +76,7 @@ export default async function RegisterPage({ params }: { params: Params }) {
           </section>
 
           {ctx ? (
-            <RegisterStepper seasons={seasons} />
+            <RegisterStepper seasons={seasons} alreadySubscribed={alreadySubscribed} />
           ) : (
             <Card className="flex flex-col items-start gap-3">
               <h2 className="text-lg font-bold text-charcoal">Ready to register?</h2>

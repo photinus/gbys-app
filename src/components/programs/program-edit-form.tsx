@@ -6,14 +6,18 @@ import { updateProgramAction } from "@/app/(admin)/admin/programs/actions";
 import { FormError } from "@/components/household/form-error";
 import { useActionForm } from "@/components/household/use-action-form";
 import type { CredentialOption, ProgramAdminRow } from "@/lib/dal/programs";
+import type { ServiceAreaRow } from "@/lib/dal/service-areas";
 import { CredentialPicker } from "./credential-picker";
+import { ServiceAreaSelect } from "./service-area-select";
 
 export function ProgramEditForm({
   program,
   credentials,
+  areas,
 }: {
   program: ProgramAdminRow;
   credentials: CredentialOption[];
+  areas: ServiceAreaRow[];
 }) {
   const toast = useToast();
   const { state, pending, onSubmit } = useActionForm(updateProgramAction);
@@ -53,6 +57,12 @@ export function ProgramEditForm({
       <Field label="Description">
         <Textarea name="description" rows={3} maxLength={2000} defaultValue={program.description ?? ""} />
       </Field>
+      <ServiceAreaSelect
+        areas={areas}
+        value={program.serviceAreaId}
+        currentName={program.serviceAreaName}
+        hint="Where this program runs. Informational for now; it does not hide the program from anyone. A season's own area, if set, overrides this."
+      />
       <CredentialPicker options={credentials} defaultSelected={program.requiredCredentialIds} />
       <div className="rounded-xl bg-alabaster px-3.5 py-2.5 text-xs text-stone-600">
         Stripe payments:{" "}
