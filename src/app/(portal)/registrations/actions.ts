@@ -32,7 +32,9 @@ export async function startCheckoutAction(registrationId: string): Promise<Actio
     const publishableKey = getPublishableKey();
     if (!publishableKey) throw new DalError("INVALID", "Online payment is not available right now. Pay by cash or check.");
     const { clientSecret, sessionId, stripeAccountId } = await createCheckoutForRegistration(ctx, String(registrationId));
-    if (!/^cs_(test|live)_[A-Za-z0-9_]+$/.test(clientSecret) || !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) {
+    // Sanity check only: Stripe owns the exact secret format, so do not constrain its characters.
+    if (!clientSecret.startsWith("cs_") || !clientSecret.includes("_secret_") || !sessionId.startsWith("cs_")) {
+      console.error("[checkout] unexpected embedded session shape", { sessionId: sessionId.slice(0, 12) });
       throw new DalError("INVALID", "Could not start checkout. Please try again.");
     }
     return { clientSecret, sessionId, publishableKey, stripeAccountId };
