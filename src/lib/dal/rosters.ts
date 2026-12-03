@@ -28,6 +28,7 @@ import {
 } from "@/lib/validation/rosters";
 import { DalError, isBoard, type SessionContext } from "./context";
 import { postPaymentEventSafely } from "./finance-autopost";
+import { notifyPaymentReceived } from "./registration-notifications";
 import { PROGRAM_STAFF_ROLES, assertProgramReachable, canManageProgram, canViewSeasonRoster, canViewTeam } from "./permissions";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -387,6 +388,8 @@ export async function recordOfflinePayment(
       tx
     );
   });
+  // After commit; never throws. Sends the receipt (or the fee-waived confirmation for a scholarship).
+  await notifyPaymentReceived(registrationId);
 }
 
 export async function voidOfflinePayment(

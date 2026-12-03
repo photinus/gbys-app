@@ -22,6 +22,7 @@ import { hashWaiverBody } from "@/lib/waiver";
 import { DalError, type SessionContext } from "./context";
 import { setConsentFromRegistration } from "./email-preferences";
 import { canViewSeasonRoster } from "./permissions";
+import { notifyRegistrationSubmitted } from "./registration-notifications";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function assertUuid(id: string, what = "record"): void {
@@ -454,7 +455,7 @@ export async function submitRegistration(
   const userAgent = meta.userAgent ? meta.userAgent.slice(0, 512) : null;
 
   try {
-    return await db.transaction(async (tx) => {
+    const result = await db.transaction(async (tx) => {
       // 1. Serialize all submissions for this season.
       const [season] = await tx
         .select()
@@ -633,6 +634,9 @@ export async function submitRegistration(
         programName: program!.name,
       };
     });
+    // After commit; never throws, so a mail problem cannot fail a registration that already exists.
+    await notifyRegistrationSubmitted(result.registrationId);
+    return result;
   } catch (err) {
     if (isUniqueViolation(err)) throw new DalError("INVALID", "That athlete is already registered for this season.");
     throw err;

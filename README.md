@@ -77,3 +77,21 @@ set up for it. Without this, magic links and notifications never reach those use
   (14-day expiry, purged on sign-out). No other page or API response is cached.
 - Feature flags (server env): `FEATURE_VOLUNTEER_SHIFTS=true` re-enables shift scheduling
   (sign-up, manage shifts, kiosk check-in). Off by default; volunteer roles replace it.
+
+## Stripe webhooks and family receipts
+
+Create two Stripe webhook destinations, both pointing at `https://<app>/api/webhooks/stripe`,
+with **Snapshot** payloads (the handler reads `event.data.object`; Thin events are not supported),
+**Select events** (not "All events"), and API version `2025-02-24.acacia` (matches `STRIPE_API_VERSION`):
+
+| Destination | Listen to | Env var for its signing secret |
+|---|---|---|
+| Your account | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`, `payout.paid`, `payout.failed`, `payout.canceled`, `payout.updated`, `account.updated` | `STRIPE_WEBHOOK_SECRET` |
+| Connected accounts | `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`, `account.updated` | `STRIPE_CONNECT_WEBHOOK_SECRET` |
+
+Families get themed emails from `src/lib/dal/registration-notifications.ts`: a confirmation (or
+"payment due") when they register, a receipt when a card, cash or check payment is recorded (or a
+fee-waived confirmation for a scholarship), and a notice when a refund is issued. The look comes from
+the program's home-page settings (accent color, logo, contact email and phone) and falls back to the
+organization branding, so there is nothing separate to configure. Reply-To is the program's contact email.
+Unit tests: `npx tsx --test src/lib/registration-email.test.ts`.

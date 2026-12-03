@@ -197,20 +197,33 @@ function accountMatches(reg: RegForStripe, accountId: string | null): boolean {
  * and concurrent deliveries are no-ops), refundedCents mirrors the charge, and
  * a full refund flips the registration to `refunded`.
  */
-export async function handleChargeRefunded(tx: DbTx, charge: Stripe.Charge, accountId: string | null): Promise<void> {
+export interface NewRefund {
+  registrationId: string;
+  /** Sum of the refunds recorded by THIS event (not previously seen). */
+  newlyRefundedCents: number;
+  totalRefundedCents: number;
+  fullyRefunded: boolean;
+}
+
+/** Returns the newly recorded refund so the caller can notify the family after commit; null when nothing new. */
+export async function handleChargeRefunded(
+  tx: DbTx,
+  charge: Stripe.Charge,
+  accountId: string | null
+): Promise<NewRefund | null> {
   const pi = idOf(charge.payment_intent);
   const reg = await findRegistration(tx, pi, charge.metadata?.registrationId ?? null);
   if (!reg) {
     console.log(`[stripe] charge.refunded for unknown charge ${charge.id}; ignored`);
-    return;
+    return null;
   }
   if (reg.paymentIntentId && pi && reg.paymentIntentId !== pi) {
     console.warn(`[stripe] charge ${charge.id} payment intent does not match registration ${reg.id}; ignored`);
-    return;
+    return null;
   }
   if (!accountMatches(reg, accountId)) {
     console.warn(`[stripe] charge ${charge.id} account mismatch for registration ${reg.id}; ignored`);
-    return;
+    return null;
   }
 
   // The refunds list is not included in webhook payloads on recent API versions
@@ -224,6 +237,7 @@ export async function handleChargeRefunded(tx: DbTx, charge: Stripe.Charge, acco
   }
 
   let inserted = 0;
+  let newlyRefundedCents = 0;
   for (const rf of refunds) {
     const res = await tx
       .insert(paymentEvents)
@@ -243,13 +257,16 @@ export async function handleChargeRefunded(tx: DbTx, charge: Stripe.Charge, acco
       .onConflictDoNothing({ target: paymentEvents.stripeObjectId })
       .returning({ id: paymentEvents.id });
     inserted += res.length;
-    if (res.length) await postPaymentEventSafely(tx, res[0].id);
+    if (res.length) {
+      newlyRefundedCents += rf.amount;
+      await postPaymentEventSafely(tx, res[0].id);
+    }
   }
 
   const refundedCents = charge.amount_refunded;
   const fullyRefunded = (reg.amountPaidCents ?? 0) > 0 && refundedCents >= (reg.amountPaidCents ?? 0);
   const newStatus = fullyRefunded && reg.paymentStatus === "paid" ? ("refunded" as const) : null;
-  if (inserted === 0 && refundedCents === reg.refundedCents && !newStatus) return; // nothing new
+  if (inserted === 0 && refundedCents === reg.refundedCents && !newStatus) return null; // nothing new
 
   await tx
     .update(registrations)
@@ -275,6 +292,9 @@ export async function handleChargeRefunded(tx: DbTx, charge: Stripe.Charge, acco
     },
     tx
   );
+  // Only a refund this event actually recorded is worth an email (redeliveries record none).
+  if (newlyRefundedCents <= 0) return null;
+  return { registrationId: reg.id, newlyRefundedCents, totalRefundedCents: refundedCents, fullyRefunded };
 }
 
 async function programAdminEmails(tx: DbTx, programId: string): Promise<string[]> {
