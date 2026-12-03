@@ -70,12 +70,7 @@ export function PublicAccountMenu({ name, email, image }: { name: string; email:
             initials(name)
           )}
         </span>
-        <span className="flex min-w-0 flex-col items-start leading-tight">
-          <span className="hidden text-[10px] font-medium uppercase tracking-wide text-emerald-700 sm:flex sm:items-center sm:gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden /> Signed in
-          </span>
-          <span className="max-w-[9rem] truncate text-sm font-semibold text-charcoal">{firstName}</span>
-        </span>
+        <span className="max-w-[9rem] truncate text-sm font-semibold text-charcoal">{firstName}</span>
       </button>
 
       {open ? (
