@@ -45,7 +45,7 @@ Teams and field scheduling come in **Phase 2**. Don't build them now.
   - `getMySeat(ctx, at?, tx?)`.
   - `defaultQuorum(n)`: a majority of the seated seats.
 - **`src/lib/audit.ts`:** new actions `photo.*`, `board_member.*`, `board_meeting.*`, `board_attendance.recorded`, `board_minutes.*`, `board_motion.*` and `board_vote.cast`, plus their targets.
-- **Nav (done):** "Board meetings" at `/board` (everyone, in Overview) and "Board of Directors" at `/admin/board` (Administration).
+- **Nav (done):** "Board meetings" at `/board` (non-board users, last item of the "Programs & teams" section; moved out of Overview) and "Board of Directors" at `/admin/board` (Administration).
 
 ## 1. Workstreams (parallel; no file overlap)
 
