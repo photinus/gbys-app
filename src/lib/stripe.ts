@@ -72,7 +72,12 @@ export function paymentRouteFor(program: {
   return { ready: true, stripeAccountId: program.stripeAccountId };
 }
 
-/** Request options for a direct charge on a connected account (or the platform). */
-export function stripeRequestOptions(stripeAccountId: string | null): Stripe.RequestOptions {
-  return stripeAccountId ? { stripeAccount: stripeAccountId } : {};
+/**
+ * Request options for a direct charge on a connected account (or the platform).
+ * Platform charges return `undefined`, never `{}`: stripe-node does not recognise an empty
+ * object as an options hash and rejects it as a stray argument ("Unknown arguments"), which
+ * made every platform-account `refunds.list` / `retrieve` call throw.
+ */
+export function stripeRequestOptions(stripeAccountId: string | null): Stripe.RequestOptions | undefined {
+  return stripeAccountId ? { stripeAccount: stripeAccountId } : undefined;
 }
