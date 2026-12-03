@@ -13,7 +13,7 @@ const PAYMENT: Record<MemberDashboard["registrations"][number]["paymentStatus"],
   unpaid: { label: "Unpaid", tone: "warning" },
   pending: { label: "Payment pending", tone: "info" },
   paid: { label: "Paid", tone: "success" },
-  waived_scholarship: { label: "Scholarship", tone: "success" },
+  waived_scholarship: { label: "Nothing due", tone: "success" },
   refunded: { label: "Refunded", tone: "neutral" },
 };
 

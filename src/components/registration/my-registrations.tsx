@@ -14,7 +14,7 @@ const PAYMENT: Record<MyRegistration["paymentStatus"], { label: string; tone: Ba
   unpaid: { label: "Payment due", tone: "warning" },
   pending: { label: "Payment pending", tone: "info" },
   paid: { label: "Paid", tone: "success" },
-  waived_scholarship: { label: "Scholarship", tone: "success" },
+  waived_scholarship: { label: "Nothing due", tone: "success" },
   refunded: { label: "Refunded", tone: "neutral" },
 };
 
