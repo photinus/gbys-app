@@ -173,7 +173,10 @@ export async function createCheckoutForRegistration(
       if (!isIdempotencyError(err)) throw err;
       session = await create(`checkout:${reg.id}:${attempt}:${Date.now()}`);
     }
-    if (!session.client_secret) throw new DalError("INVALID", "Could not start checkout. Please try again.");
+    if (!session.client_secret) {
+      console.error("[checkout] Stripe returned no client_secret", { sessionId: session.id, uiMode: session.ui_mode });
+      throw new DalError("INVALID", "Could not start checkout. Please try again.");
+    }
 
     await tx
       .update(registrations)
