@@ -20,15 +20,23 @@ function isIdempotencyError(err: unknown): boolean {
   return (err as { type?: string } | null)?.type === "StripeIdempotencyError";
 }
 
+export interface EmbeddedCheckout {
+  /** Passed to Stripe.js to mount the embedded form. */
+  clientSecret: string;
+  sessionId: string;
+  /** Connected account for direct charges (Stripe.js must be initialised with it), or null for the platform. */
+  stripeAccountId: string | null;
+}
+
 /**
- * Starts (or resumes) a Stripe-hosted Checkout for a registration and returns
- * its URL. Guardian with canRegister only. Nothing is marked paid here: only
- * the verified webhook does that.
+ * Starts (or resumes) an embedded Stripe Checkout for a registration and
+ * returns what the browser needs to mount it. Guardian with canRegister only.
+ * Nothing is marked paid here: only the verified webhook does that.
  */
 export async function createCheckoutForRegistration(
   ctx: SessionContext,
   registrationId: string,
-): Promise<{ url: string }> {
+): Promise<EmbeddedCheckout> {
   if (!UUID_RE.test(registrationId)) throw new DalError("NOT_FOUND", "That registration was not found.");
 
   // The row lock serializes double-clicks: the second caller waits, then reuses the first one's session.
@@ -93,12 +101,14 @@ export async function createCheckoutForRegistration(
     if (reg.sessionId && (reg.accountSnapshot ?? null) === acct) {
       try {
         const existing = await stripe.checkout.sessions.retrieve(reg.sessionId, {}, stripeRequestOptions(acct));
+        // Sessions created before embedded checkout are hosted (no client_secret): they fall through to a fresh one.
         if (
           existing.status === "open" &&
-          existing.url &&
+          existing.ui_mode === "embedded" &&
+          existing.client_secret &&
           existing.expires_at * 1000 > Date.now() + REUSE_MIN_REMAINING_SECONDS * 1000
         ) {
-          return { url: existing.url };
+          return { clientSecret: existing.client_secret, sessionId: existing.id, stripeAccountId: acct };
         }
         if (existing.status === "complete")
           throw new DalError("INVALID", "A payment for this registration is already being processed.");
@@ -125,6 +135,7 @@ export async function createCheckoutForRegistration(
     const metadata = { registrationId: reg.id, programId: ctxRow.programId, seasonId: reg.seasonId };
     const params: Stripe.Checkout.SessionCreateParams = {
       mode: "payment",
+      ui_mode: "embedded",
       line_items: [
         {
           quantity: 1,
@@ -145,8 +156,10 @@ export async function createCheckoutForRegistration(
         metadata,
         ...(platformFee > 0 ? { application_fee_amount: platformFee } : {}),
       },
-      success_url: `${base}/registrations?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${base}/registrations?checkout=cancelled`,
+      // Cards finish inside the modal (the client navigates on completion); return_url is only used
+      // when a payment method has to leave the page (bank redirect, 3DS fallback) and come back.
+      redirect_on_completion: "if_required",
+      return_url: `${base}/registrations?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
       expires_at: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
     };
 
@@ -160,7 +173,7 @@ export async function createCheckoutForRegistration(
       if (!isIdempotencyError(err)) throw err;
       session = await create(`checkout:${reg.id}:${attempt}:${Date.now()}`);
     }
-    if (!session.url) throw new DalError("INVALID", "Could not start checkout. Please try again.");
+    if (!session.client_secret) throw new DalError("INVALID", "Could not start checkout. Please try again.");
 
     await tx
       .update(registrations)
@@ -180,6 +193,6 @@ export async function createCheckoutForRegistration(
       },
       tx,
     );
-    return { url: session.url };
+    return { clientSecret: session.client_secret, sessionId: session.id, stripeAccountId: acct };
   });
 }

@@ -75,7 +75,7 @@ export default async function ProgramPaymentsPage({
           />
           <p className="text-sm text-stone-600">
             {setup.stripeEnabled
-              ? "Families can pay registration fees by card on Stripe-hosted checkout. No GBYS platform fee applies to GBYS-run programs."
+              ? "Families can pay registration fees by card with secure Stripe checkout, right inside the GBYS app. No GBYS platform fee applies to GBYS-run programs."
               : "Online card payments are not turned on yet. Record cash or check payments from the roster in the meantime."}
           </p>
         </Card>
