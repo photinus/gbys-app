@@ -7,6 +7,7 @@ import { withdrawRegistrationAction } from "@/app/(portal)/registrations/actions
 import { Badge, Button, buttonStyles, Card, EmptyState, Modal, useToast, type BadgeTone } from "@/components/ui";
 import type { MyRegistration } from "@/lib/dal/registrations";
 import { formatCents, formatDate, formatDob } from "@/lib/format";
+import { FeeHelp } from "./fee-help";
 import { PayNowButton } from "./pay-now-button";
 import { SignedWaiverSheet } from "./signed-waiver-sheet";
 
@@ -118,6 +119,11 @@ export function MyRegistrations({ registrations }: { registrations: MyRegistrati
                       ? "Pay online by card, or pay your program by cash or check and a coordinator will record it."
                       : "Pay your program by cash or check; a coordinator will record it."}
                   </p>
+                ) : null}
+                {!cancelled && r.paymentStatus === "unpaid" ? (
+                  <div className="mt-3">
+                    <FeeHelp registrationId={r.id} canRequest={r.canRequestFeeHelp} feeHelp={r.feeHelp} />
+                  </div>
                 ) : null}
                 <div className="mt-4 flex flex-wrap items-start gap-2">
                   {r.canPayOnline ? <PayNowButton registrationId={r.id} amountCents={r.feeCents} /> : null}

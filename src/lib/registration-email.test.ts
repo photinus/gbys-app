@@ -142,6 +142,12 @@ test("each kind says the right thing", () => {
   assert.match(waived.html, /waived/);
   assert.match(waived.html, /\$0\.00/);
 
+  const declined = k("fee_help_declined", { amountPaidCents: null, paidAt: null, methodLabel: null });
+  assert.match(declined.subject, /Update on your fee request/);
+  assert.match(declined.html, /still due/);
+  assert.match(declined.html, /\$65\.00/);
+  assert.doesNotMatch(declined.html + declined.subject, /scholarship/i);
+
   const partial = k("refund", {
     methodLabel: "Original payment method",
     refund: { amountCents: 2000, totalRefundedCents: 2000, fully: false },

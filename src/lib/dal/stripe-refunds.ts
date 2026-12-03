@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db, type DbTx } from "@/db";
-import { paymentEvents, programRoles, programs, registrations, seasons, users, athletes } from "@/db/schema";
+import { paymentEvents, programs, registrations, seasons, athletes } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
 import { sendPaymentDisputeEmail } from "@/lib/email";
 import { formatCents } from "@/lib/format";
@@ -10,6 +10,7 @@ import { getStripe, isStripeEnabled, stripeRequestOptions } from "@/lib/stripe";
 import { reasonSchema } from "@/lib/validation/rosters";
 import { DalError, type SessionContext } from "./context";
 import { postPaymentEventSafely } from "./finance-autopost";
+import { programAdminEmails } from "./program-contacts";
 import { assertProgramReachable, canManageProgram } from "./permissions";
 
 /**
@@ -301,20 +302,6 @@ export async function handleChargeRefunded(
   // Only a refund this event actually recorded is worth an email (redeliveries record none).
   if (newlyRefundedCents <= 0) return null;
   return { registrationId: reg.id, newlyRefundedCents, totalRefundedCents: refundedCents, fullyRefunded };
-}
-
-async function programAdminEmails(tx: DbTx, programId: string): Promise<string[]> {
-  const admins = await tx
-    .selectDistinct({ email: users.email })
-    .from(programRoles)
-    .innerJoin(users, eq(users.id, programRoles.userId))
-    .where(and(eq(programRoles.programId, programId), eq(programRoles.role, "program_admin"), isNull(users.deletedAt)));
-  if (admins.length > 0) return admins.map((a) => a.email);
-  const board = await tx
-    .select({ email: users.email })
-    .from(users)
-    .where(and(inArray(users.orgRole, ["super_admin", "board_member"]), isNull(users.deletedAt)));
-  return board.map((b) => b.email);
 }
 
 /**

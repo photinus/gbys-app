@@ -1,8 +1,9 @@
 import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { athletes, programSites, programs, registrations, seasons, users } from "@/db/schema";
-import { sendHtmlEmail } from "@/lib/email";
+import { athletes, programSites, programs, registrations, scholarshipRequests, seasons, users } from "@/db/schema";
+import { sendHtmlEmail, sendScholarshipRequestEmail } from "@/lib/email";
+import { formatCents } from "@/lib/format";
 import {
   METHOD_LABELS,
   receiptNumberFor,
@@ -13,6 +14,7 @@ import {
   type RegistrationEmailKind,
 } from "@/lib/registration-email";
 import { paymentRouteFor } from "@/lib/stripe";
+import { programAdminEmails } from "./program-contacts";
 import { getBranding } from "./settings";
 
 /**
@@ -178,5 +180,52 @@ export async function notifyRefund(
     l.data.refund = refund;
     l.data.methodLabel = "Original payment method";
     await deliver(registrationId, l, "refund");
+  });
+}
+
+/** The family asked for fee help: tell the program's admins (board if none). Never throws. */
+export async function notifyScholarshipRequested(requestId: string): Promise<void> {
+  try {
+    const [r] = await db
+      .select({
+        registrationId: scholarshipRequests.registrationId,
+        programId: scholarshipRequests.programId,
+        feeCents: registrations.feeCents,
+        athleteFirst: athletes.firstName,
+        athleteLast: athletes.lastName,
+        seasonId: seasons.id,
+        seasonName: seasons.name,
+        programName: programs.name,
+        programSlug: programs.slug,
+      })
+      .from(scholarshipRequests)
+      .innerJoin(registrations, eq(registrations.id, scholarshipRequests.registrationId))
+      .innerJoin(athletes, eq(athletes.id, registrations.athleteId))
+      .innerJoin(seasons, eq(seasons.id, registrations.seasonId))
+      .innerJoin(programs, eq(programs.id, seasons.programId))
+      .where(eq(scholarshipRequests.id, requestId))
+      .limit(1);
+    if (!r) return;
+    const to = await programAdminEmails(db, r.programId);
+    await sendScholarshipRequestEmail({
+      to,
+      programName: r.programName,
+      athleteName: `${r.athleteFirst} ${r.athleteLast}`.trim(),
+      seasonName: r.seasonName,
+      feeText: formatCents(r.feeCents),
+      rosterUrl: `${appBaseUrl()}/programs/${r.programSlug}/seasons/${r.seasonId}/registrations?filter=requests`,
+    });
+    console.log("[registration-email] sent", { registrationId: r.registrationId, kind: "scholarship_requested" });
+  } catch (err) {
+    console.error("[registration-email] failed", { requestId, what: "scholarship_requested", message: (err as Error).message });
+  }
+}
+
+/** A request was declined: neutral note to the family that the fee is still due. Never throws. */
+export async function notifyFeeHelpDeclined(registrationId: string): Promise<void> {
+  await safely(registrationId, "fee_help_declined", async () => {
+    const l = await load(registrationId);
+    if (!l) return;
+    await deliver(registrationId, l, "fee_help_declined");
   });
 }

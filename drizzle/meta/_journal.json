@@ -127,6 +127,13 @@
       "when": 1796075294905,
       "tag": "0017_marketing_email_areas",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796327959353,
+      "tag": "0018_scholarship_requests",
+      "breakpoints": true
     }
   ]
 }

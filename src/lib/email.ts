@@ -320,6 +320,43 @@ export async function sendPaymentDisputeEmail({
   await nuntly.emails.send({ from: fromAddress(), to, subject, html });
 }
 
+/**
+ * Tells program admins a family asked for fee help on a registration. The family's note is
+ * deliberately NOT in the email (it can be sensitive); admins read it on the roster.
+ */
+export async function sendScholarshipRequestEmail({
+  to,
+  programName,
+  athleteName,
+  seasonName,
+  feeText,
+  rosterUrl,
+}: {
+  to: string[];
+  programName: string;
+  athleteName: string;
+  seasonName: string;
+  feeText: string;
+  rosterUrl: string;
+}) {
+  if (to.length === 0) return;
+  const clean = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, max);
+  const subject = `Scholarship request: ${clean(programName, 80)}`;
+  const html = layout(`
+        <h2>A family asked about the registration fee</h2>
+        <p>A family requested a scholarship for <strong>${escapeHtml(athleteName)}</strong> in <strong>${escapeHtml(programName)}</strong> (${escapeHtml(seasonName)}).</p>
+        <p style="background: #f1f5f9; padding: 12px; border-radius: 6px;">Fee: <strong>${escapeHtml(feeText)}</strong></p>
+        <p>Open the season's registrations to read their note and approve or decline.</p>
+        ${button(rosterUrl, "Review request")}
+    `);
+  const nuntly = getClient();
+  if (!nuntly) {
+    console.log(`[EMAIL not sent: NUNTLY_API_KEY missing] to=${to.join(",")} subject="${subject}"\n${html}`);
+    return;
+  }
+  await nuntly.emails.send({ from: fromAddress(), to, subject, html });
+}
+
 function marketingFromAddress() {
   return process.env.NUNTLY_MARKETING_FROM_EMAIL || fromAddress();
 }

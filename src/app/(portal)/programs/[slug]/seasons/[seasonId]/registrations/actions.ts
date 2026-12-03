@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { DalError, runAction, type ActionResult } from "@/lib/dal/context";
 import { refundRegistration } from "@/lib/dal/stripe-refunds";
 import { cancelRegistration, recordOfflinePayment, voidOfflinePayment } from "@/lib/dal/rosters";
+import { decideScholarshipRequest } from "@/lib/dal/scholarships";
 import { dollarsToCents, type OfflineMethod } from "@/lib/validation/rosters";
 
 // Authorization (canManageProgram / board) is enforced inside the DAL.
@@ -93,6 +94,17 @@ export async function refundRegistrationAction(
     }
     return { amountCents: r.amountCents, cancelled, cancelError };
   });
+  if (result.ok) revalidateRoster(str(fd, "path"));
+  return result;
+}
+
+export async function decideScholarshipAction(
+  _prev: ActionResult<{ decision: "approve" | "decline" }> | null,
+  fd: FormData
+): Promise<ActionResult<{ decision: "approve" | "decline" }>> {
+  const result = await runAction((ctx) =>
+    decideScholarshipRequest(ctx, str(fd, "requestId"), { decision: str(fd, "decision") as "approve" | "decline", note: str(fd, "note") })
+  );
   if (result.ok) revalidateRoster(str(fd, "path"));
   return result;
 }

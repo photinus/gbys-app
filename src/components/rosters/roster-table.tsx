@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PhotoAvatar } from "@/components/photos/photo-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +23,7 @@ import { dollarsToCents, OFFLINE_METHOD_LABELS, OFFLINE_METHODS, type RosterFilt
 import { cn } from "@/lib/utils";
 import {
   cancelRegistrationAction,
+  decideScholarshipAction,
   recordPaymentAction,
   refundRegistrationAction,
   voidPaymentAction,
@@ -34,6 +35,7 @@ const FILTERS: { id: RosterFilter; label: string }[] = [
   { id: "unpaid", label: "Unpaid" },
   { id: "paid", label: "Paid" },
   { id: "cancelled", label: "Cancelled" },
+  { id: "requests", label: "Requests" },
 ];
 
 /** Card payments taken in the app with a refundable balance left. */
@@ -50,7 +52,7 @@ function refundedStillLive(r: RosterRow): boolean {
   return !r.cancelledAt && r.paymentStatus === "refunded";
 }
 
-type Dialog = { kind: "pay" | "cancel" | "void" | "refund"; row: RosterRow } | null;
+type Dialog = { kind: "pay" | "cancel" | "void" | "refund" | "scholarship"; row: RosterRow } | null;
 
 export function RosterTable({
   rows,
@@ -58,20 +60,36 @@ export function RosterTable({
   basePath,
   canManage,
   isBoard,
+  requestCount = 0,
 }: {
   rows: RosterRow[];
   filter: RosterFilter;
   basePath: string;
   canManage: boolean;
   isBoard: boolean;
+  /** Scholarship requests waiting for an answer in this season. */
+  requestCount?: number;
 }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const close = () => setDialog(null);
 
   return (
     <>
+      {requestCount > 0 && filter !== "requests" ? (
+        <div
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-amber-soft/40 px-4 py-3 text-sm text-amber-950"
+          data-testid="scholarship-requests-banner"
+        >
+          <span>
+            {requestCount === 1 ? "1 scholarship request is" : `${requestCount} scholarship requests are`} waiting for a decision.
+          </span>
+          <Link href={`${basePath}?filter=requests`} className="font-semibold underline underline-offset-2">
+            Review
+          </Link>
+        </div>
+      ) : null}
       <div className="flex flex-wrap gap-2 pb-4" role="tablist" aria-label="Filter registrations">
-        {FILTERS.map((f) => (
+        {FILTERS.filter((f) => f.id !== "requests" || requestCount > 0 || filter === "requests").map((f) => (
           <Link
             key={f.id}
             role="tab"
@@ -83,6 +101,7 @@ export function RosterTable({
             )}
           >
             {f.label}
+            {f.id === "requests" && requestCount > 0 ? ` (${requestCount})` : ""}
           </Link>
         ))}
       </div>
@@ -112,6 +131,18 @@ export function RosterTable({
                       <div className="text-xs text-stone-500">{r.age !== null ? `Age ${r.age}` : ""}</div>
                     </div>
                   </div>
+                  {r.scholarshipRequest ? (
+                    <div className="mt-1" data-testid="scholarship-requested">
+                      <Badge tone="info">Scholarship requested</Badge>
+                      {canManage ? (
+                        <div className="mt-1.5">
+                          <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: "scholarship", row: r })}>
+                            Review request
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {refundedStillLive(r) ? (
                     <div className="mt-1" data-testid="refunded-still-live">
                       <Badge tone="warning">Refunded, still on roster</Badge>
@@ -247,6 +278,14 @@ export function RosterTable({
         description={dialog ? `${dialog.row.athleteName} · paid ${formatCents(dialog.row.amountPaidCents ?? 0)}` : undefined}
       >
         {dialog?.kind === "refund" ? <RefundForm row={dialog.row} basePath={basePath} onDone={close} /> : null}
+      </Modal>
+      <Modal
+        open={dialog?.kind === "scholarship"}
+        onClose={close}
+        title="Scholarship request"
+        description={dialog ? `${dialog.row.athleteName} · fee ${formatCents(dialog.row.feeCents)}` : undefined}
+      >
+        {dialog?.kind === "scholarship" ? <ScholarshipForm row={dialog.row} basePath={basePath} onDone={close} /> : null}
       </Modal>
       <Modal
         open={dialog?.kind === "void"}
@@ -472,6 +511,67 @@ function RefundForm({ row, basePath, onDone }: { row: RosterRow; basePath: strin
         </Button>
         <Button type="submit" variant="danger" disabled={pending}>
           {pending ? "Submitting..." : cancelToo && !row.cancelledAt ? "Refund and cancel" : "Refund"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function ScholarshipForm({ row, basePath, onDone }: { row: RosterRow; basePath: string; onDone: () => void }) {
+  const toast = useToast();
+  const router = useRouter();
+  const { state, pending, onSubmit } = useActionForm(decideScholarshipAction);
+  const formRef = useRef<HTMLFormElement>(null);
+  const decisionRef = useRef<HTMLInputElement>(null);
+  const req = row.scholarshipRequest;
+
+  useEffect(() => {
+    if (state?.ok) {
+      if (state.data.decision === "approve") toast.success("Request approved", "The fee is waived and the family was emailed.");
+      else toast.success("Request declined", "The family was told the fee is still due.");
+      router.refresh();
+      onDone();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  // The shared form hook reads a plain FormData, so the clicked button is passed through a hidden field.
+  function decide(decision: "approve" | "decline") {
+    if (decisionRef.current) decisionRef.current.value = decision;
+    formRef.current?.requestSubmit();
+  }
+
+  if (!req) return <p className="text-sm text-stone-600">This request is no longer waiting.</p>;
+  return (
+    <form ref={formRef} onSubmit={onSubmit} className="space-y-4" aria-busy={pending}>
+      <input type="hidden" name="requestId" value={req.id} />
+      <input type="hidden" name="path" value={basePath} />
+      <input type="hidden" name="decision" ref={decisionRef} defaultValue="approve" />
+      <div className="rounded-xl bg-alabaster px-3.5 py-3 text-sm">
+        <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
+          From {row.guardianName} · {formatDate(req.requestedAt)}
+        </p>
+        <p className="mt-1 whitespace-pre-line break-words text-charcoal" data-testid="scholarship-family-note">
+          {req.note ? req.note : "No note was added."}
+        </p>
+      </div>
+      <p className="text-xs text-stone-500">
+        Approving waives the full {formatCents(row.feeCents)} fee and emails the family a confirmation. Declining tells them
+        the fee is still due. They can ask again.
+      </p>
+      <Field label="Note for the record (required to decline)" hint="Kept in the audit trail. The family does not see it.">
+        <Textarea name="note" rows={3} maxLength={500} disabled={pending} />
+      </Field>
+      <FormError state={state} />
+      <div className="flex items-center justify-end gap-2.5">
+        <Button variant="ghost" onClick={onDone} disabled={pending}>
+          Close
+        </Button>
+        <Button variant="secondary" onClick={() => decide("decline")} disabled={pending} data-testid="scholarship-decline">
+          Decline
+        </Button>
+        <Button onClick={() => decide("approve")} disabled={pending} data-testid="scholarship-approve">
+          {pending ? "Saving..." : "Approve"}
         </Button>
       </div>
     </form>

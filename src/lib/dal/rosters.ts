@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, type DbTx } from "@/db";
 import {
   athletes,
   householdGuardians,
@@ -8,6 +8,7 @@ import {
   programRoles,
   programs,
   registrations,
+  scholarshipRequests,
   seasons,
   signedWaivers,
   teamPlayers,
@@ -29,6 +30,7 @@ import {
 import { DalError, isBoard, type SessionContext } from "./context";
 import { postPaymentEventSafely } from "./finance-autopost";
 import { notifyPaymentReceived } from "./registration-notifications";
+import { closePendingScholarshipRequestTx } from "./scholarship-close";
 import { PROGRAM_STAFF_ROLES, assertProgramReachable, canManageProgram, canViewSeasonRoster, canViewTeam } from "./permissions";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,6 +82,8 @@ export interface RosterRow {
   registeredAt: Date;
   cancelledAt: Date | null;
   cancellationReason: string | null;
+  /** The family's open fee-help request, if any. Program admins and the board only (this whole roster is). */
+  scholarshipRequest: { id: string; note: string | null; requestedAt: Date } | null;
 }
 
 export interface RosterKpis {
@@ -87,6 +91,8 @@ export interface RosterKpis {
   paid: number;
   unpaid: number;
   collectedCents: number;
+  /** Live registrations with a scholarship request waiting for an answer. */
+  scholarshipRequests: number;
 }
 
 export interface SeasonRoster {
@@ -215,6 +221,19 @@ export async function listSeasonRegistrations(
   const waiverByReg = new Map<string, { version: string; signedAt: Date }>();
   for (const w of waivers) if (w.registrationId) waiverByReg.set(w.registrationId, { version: w.version, signedAt: w.signedAt });
 
+  const pendingRequests = ids.length
+    ? await db
+        .select({
+          id: scholarshipRequests.id,
+          registrationId: scholarshipRequests.registrationId,
+          note: scholarshipRequests.note,
+          requestedAt: scholarshipRequests.createdAt,
+        })
+        .from(scholarshipRequests)
+        .where(and(inArray(scholarshipRequests.registrationId, ids), eq(scholarshipRequests.status, "pending")))
+    : [];
+  const requestByReg = new Map(pendingRequests.map((q) => [q.registrationId, { id: q.id, note: q.note, requestedAt: q.requestedAt }]));
+
   const labelFor = new Map(header.customFormSchema.map((f) => [f.key, f.label]));
   const all: RosterRow[] = regs.map((r) => ({
     registrationId: r.registrationId,
@@ -239,6 +258,7 @@ export async function listSeasonRegistrations(
     registeredAt: r.registeredAt,
     cancelledAt: r.cancelledAt,
     cancellationReason: r.cancellationReason,
+    scholarshipRequest: r.cancelledAt ? null : (requestByReg.get(r.registrationId) ?? null),
   }));
 
   const live = all.filter((r) => !r.cancelledAt);
@@ -253,6 +273,7 @@ export async function listSeasonRegistrations(
     collectedCents: live
       .filter((r) => r.paymentStatus === "paid")
       .reduce((n, r) => n + Math.max(0, (r.amountPaidCents ?? 0) - r.refundedCents), 0),
+    scholarshipRequests: live.filter((r) => r.scholarshipRequest).length,
   };
 
   let rows: RosterRow[];
@@ -265,6 +286,9 @@ export async function listSeasonRegistrations(
       break;
     case "cancelled":
       rows = all.filter((r) => r.cancelledAt);
+      break;
+    case "requests":
+      rows = live.filter((r) => r.scholarshipRequest);
       break;
     default:
       rows = live;
@@ -286,7 +310,7 @@ export async function listSeasonRegistrations(
 // ---------------------------------------------------------------------------
 // Offline payments
 // ---------------------------------------------------------------------------
-async function lockRegistration(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], registrationId: string) {
+export async function lockRegistration(tx: DbTx, registrationId: string) {
   const id = parseId(registrationId, "Registration");
   const [row] = await tx
     .select({
@@ -311,6 +335,89 @@ async function lockRegistration(tx: Parameters<Parameters<typeof db.transaction>
   return row;
 }
 
+export type LockedRegistration = NonNullable<Awaited<ReturnType<typeof lockRegistration>>>;
+
+/**
+ * Records an offline payment (or scholarship waiver) on an already locked, authorised registration,
+ * inside the caller's transaction: registration update, payment_events row, ledger post, audit,
+ * and closing any pending scholarship request. The caller sends the receipt AFTER commit.
+ */
+export async function applyOfflinePaymentTx(
+  tx: DbTx,
+  ctx: SessionContext,
+  row: LockedRegistration,
+  data: RecordPaymentInput
+): Promise<void> {
+  if (row.deletedAt) throw new DalError("INVALID", "This registration was cancelled.");
+  if (row.paymentStatus !== "unpaid") {
+    throw new DalError("INVALID", "This registration is not awaiting payment.");
+  }
+
+  let status: "paid" | "waived_scholarship";
+  let amount: number;
+  if (data.method === "scholarship") {
+    status = "waived_scholarship";
+    amount = 0;
+  } else {
+    status = "paid";
+    amount = data.amountCents;
+    if (amount < row.feeCents) {
+      throw new DalError(
+        "INVALID",
+        `Partial payments are not supported. The amount must equal the fee (${formatCents(row.feeCents)}), or record a scholarship.`
+      );
+    }
+    if (amount > row.feeCents) {
+      throw new DalError("INVALID", `The amount cannot exceed the fee (${formatCents(row.feeCents)}).`);
+    }
+  }
+
+  const now = new Date();
+  await tx
+    .update(registrations)
+    .set({
+      paymentStatus: status,
+      paymentMethod: data.method,
+      amountPaidCents: amount,
+      paidAt: now,
+      paymentRecordedByUserId: ctx.userId,
+      offlineReferenceNote: data.reference || null,
+    })
+    .where(eq(registrations.id, row.id));
+  const [paymentEvent] = await tx
+    .insert(paymentEvents)
+    .values({
+      registrationId: row.id,
+      programId: row.programId,
+      kind: "offline_payment",
+      amountCents: amount,
+      method: data.method,
+      note: data.reference || null,
+      recordedByUserId: ctx.userId,
+      occurredAt: now,
+    })
+    .returning({ id: paymentEvents.id });
+  await postPaymentEventSafely(tx, paymentEvent.id);
+  await writeAudit(
+    {
+      actorUserId: ctx.userId,
+      action: "payment.recorded",
+      targetType: "registration",
+      targetId: row.id,
+      metadata: {
+        seasonId: row.seasonId,
+        method: data.method,
+        amountCents: amount,
+        feeCents: row.feeCents,
+        reference: data.reference || null,
+      },
+    },
+    tx
+  );
+  // Settled another way: a request still waiting for an answer no longer needs one.
+  await closePendingScholarshipRequestTx(tx, row.id, ctx.userId, status === "paid" ? "paid" : "waived");
+}
+
 export async function recordOfflinePayment(
   ctx: SessionContext,
   registrationId: string,
@@ -324,72 +431,7 @@ export async function recordOfflinePayment(
       throw new DalError("FORBIDDEN", "You do not have permission to record payments.");
     }
     await assertProgramReachable(ctx, row.programId, tx);
-    if (row.deletedAt) throw new DalError("INVALID", "This registration was cancelled.");
-    if (row.paymentStatus !== "unpaid") {
-      throw new DalError("INVALID", "This registration is not awaiting payment.");
-    }
-
-    let status: "paid" | "waived_scholarship";
-    let amount: number;
-    if (data.method === "scholarship") {
-      status = "waived_scholarship";
-      amount = 0;
-    } else {
-      status = "paid";
-      amount = data.amountCents;
-      if (amount < row.feeCents) {
-        throw new DalError(
-          "INVALID",
-          `Partial payments are not supported. The amount must equal the fee (${formatCents(row.feeCents)}), or record a scholarship.`
-        );
-      }
-      if (amount > row.feeCents) {
-        throw new DalError("INVALID", `The amount cannot exceed the fee (${formatCents(row.feeCents)}).`);
-      }
-    }
-
-    const now = new Date();
-    await tx
-      .update(registrations)
-      .set({
-        paymentStatus: status,
-        paymentMethod: data.method,
-        amountPaidCents: amount,
-        paidAt: now,
-        paymentRecordedByUserId: ctx.userId,
-        offlineReferenceNote: data.reference || null,
-      })
-      .where(eq(registrations.id, row.id));
-    const [paymentEvent] = await tx
-      .insert(paymentEvents)
-      .values({
-        registrationId: row.id,
-        programId: row.programId,
-        kind: "offline_payment",
-        amountCents: amount,
-        method: data.method,
-        note: data.reference || null,
-        recordedByUserId: ctx.userId,
-        occurredAt: now,
-      })
-      .returning({ id: paymentEvents.id });
-    await postPaymentEventSafely(tx, paymentEvent.id);
-    await writeAudit(
-      {
-        actorUserId: ctx.userId,
-        action: "payment.recorded",
-        targetType: "registration",
-        targetId: row.id,
-        metadata: {
-          seasonId: row.seasonId,
-          method: data.method,
-          amountCents: amount,
-          feeCents: row.feeCents,
-          reference: data.reference || null,
-        },
-      },
-      tx
-    );
+    await applyOfflinePaymentTx(tx, ctx, row, data);
   });
   // After commit; never throws. Sends the receipt (or the fee-waived confirmation for a scholarship).
   await notifyPaymentReceived(registrationId);
@@ -493,6 +535,7 @@ export async function cancelRegistration(
       .update(teamPlayers)
       .set({ removedAt: new Date(), removedByUserId: ctx.userId })
       .where(and(eq(teamPlayers.registrationId, row.id), isNull(teamPlayers.removedAt)));
+    await closePendingScholarshipRequestTx(tx, row.id, ctx.userId, "cancelled");
     await writeAudit(
       {
         actorUserId: ctx.userId,

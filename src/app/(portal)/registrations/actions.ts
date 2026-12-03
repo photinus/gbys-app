@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { DalError, runAction, type ActionResult } from "@/lib/dal/context";
 import { createCheckoutForRegistration } from "@/lib/dal/stripe-checkout";
 import { getPublishableKey } from "@/lib/stripe";
+import { requestScholarship, withdrawScholarshipRequest } from "@/lib/dal/scholarships";
 import { getSignedWaiver, withdrawRegistration, type SignedWaiverView } from "@/lib/dal/registrations";
 
 export async function withdrawRegistrationAction(registrationId: string): Promise<ActionResult> {
@@ -39,4 +40,18 @@ export async function startCheckoutAction(registrationId: string): Promise<Actio
     }
     return { clientSecret, sessionId, publishableKey, stripeAccountId };
   });
+}
+
+/** Family asks the program for help with the fee. The optional note stays on the request, never in logs. */
+export async function requestFeeHelpAction(registrationId: string, note: string): Promise<ActionResult<{ requestId: string }>> {
+  const res = await runAction((ctx) => requestScholarship(ctx, String(registrationId), { note: String(note ?? "") }));
+  if (res.ok) revalidatePath("/registrations");
+  return res;
+}
+
+/** Family takes back a request that is still waiting. */
+export async function withdrawFeeHelpAction(requestId: string): Promise<ActionResult> {
+  const res = await runAction((ctx) => withdrawScholarshipRequest(ctx, String(requestId)));
+  if (res.ok) revalidatePath("/registrations");
+  return res;
 }

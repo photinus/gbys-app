@@ -19,6 +19,7 @@ import { formatCents } from "@/lib/format";
 import { handleAccountUpdated } from "./stripe-connect";
 import { handlePayoutEvent, postPaymentEventSafely } from "./finance-autopost";
 import { notifyPaymentReceived, notifyRefund } from "./registration-notifications";
+import { closePendingScholarshipRequestTx } from "./scholarship-close";
 import { handleChargeRefunded, handleDisputeEvent } from "./stripe-refunds";
 
 /**
@@ -301,6 +302,7 @@ async function applySessionPaid(
         stripePaymentIntentId: pi,
       })
       .where(eq(registrations.id, reg.id));
+    await closePendingScholarshipRequestTx(tx, reg.id, null, "paid");
     // The family's receipt: only for the payment that actually settled the registration.
     afterCommit.push(() => notifyPaymentReceived(reg.id));
   }

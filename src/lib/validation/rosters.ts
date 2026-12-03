@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const ROSTER_FILTERS = ["all", "unpaid", "paid", "cancelled"] as const;
+export const ROSTER_FILTERS = ["all", "unpaid", "paid", "cancelled", "requests"] as const;
 export type RosterFilter = (typeof ROSTER_FILTERS)[number];
 
 export function parseRosterFilter(v: unknown): RosterFilter {

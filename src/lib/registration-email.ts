@@ -32,6 +32,7 @@ export type RegistrationEmailKind =
   | "registered_pay_offline" // registered, pay the program by cash/check
   | "payment_receipt" // money received (card, cash or check)
   | "fee_waived" // scholarship recorded
+  | "fee_help_declined" // a fee-help request was reviewed; the fee is still due
   | "refund"; // a refund was issued
 
 export interface RegistrationEmailData {
@@ -155,6 +156,17 @@ function copyFor(kind: RegistrationEmailKind, d: RegistrationEmailData): Copy {
         intro: [`${d.athleteName} is registered for ${d.programName} (${d.seasonName}). Your registration fee has been waived.`],
         button: { label: "View registration" },
         note: "Keep this email for your records.",
+      };
+    case "fee_help_declined":
+      return {
+        subject: `Update on your fee request: ${who} - ${program}`,
+        heading: "Your request was reviewed",
+        intro: [
+          `We reviewed your request about the registration fee for ${d.athleteName} in ${d.programName} (${d.seasonName}). The ${fee || "registration"} fee is still due.`,
+          "If your situation changes or you have questions, please contact the program.",
+        ],
+        button: { label: "View registration" },
+        note: null,
       };
     case "refund": {
       const r = d.refund;
