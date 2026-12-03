@@ -7,9 +7,11 @@ import {
   RolesSection,
 } from "@/components/dashboard/dashboard-sections";
 import { OpenForFamilySection } from "@/components/dashboard/open-for-family-section";
+import { StaffActivitySection } from "@/components/dashboard/staff-activity-section";
 import { QuickLinkCard } from "@/components/dashboard/quick-link-card";
 import { requireSession } from "@/lib/dal/context";
 import { getMemberDashboard } from "@/lib/dal/dashboard";
+import { getStaffActivity } from "@/lib/dal/staff-activity";
 import { listOpenSeasonsForMyAthletes } from "@/lib/dal/registrations";
 import { isFeatureEnabled } from "@/lib/features";
 
@@ -30,7 +32,12 @@ function greeting(): string {
 
 export default async function DashboardPage() {
   const ctx = await requireSession("/dashboard");
-  const [data, family] = await Promise.all([getMemberDashboard(ctx), listOpenSeasonsForMyAthletes(ctx)]);
+  const [data, family, staff] = await Promise.all([
+    getMemberDashboard(ctx),
+    listOpenSeasonsForMyAthletes(ctx),
+    // Board and program admins only (null for everyone else, including coaches and volunteers).
+    getStaffActivity(ctx),
+  ]);
   const shiftsOn = isFeatureEnabled("volunteerShifts");
   const firstName = ctx.name.trim().split(/\s+/)[0] || ctx.email.split("@")[0] || "there";
 
@@ -40,8 +47,14 @@ export default async function DashboardPage() {
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
           {greeting()}, {firstName}
         </h1>
-        <p className="mt-1 text-sm text-stone-500">Here&apos;s where things stand for your family.</p>
+        <p className="mt-1 text-sm text-stone-500">
+          {staff
+            ? "Here's what needs you across your programs, then where things stand for your family."
+            : "Here's where things stand for your family."}
+        </p>
       </div>
+
+      {staff ? <StaffActivitySection a={staff} /> : null}
 
       <AttentionSection items={data.attention} more={data.attentionMore} />
 
