@@ -83,13 +83,15 @@ export async function refundRegistration(
     throw new DalError("INVALID", `You can refund at most ${formatCents(remaining)} on this payment.`);
   }
 
-  // The key repeats for a double-submit of the same refund (same amount, same
-  // already-refunded balance) and changes once the webhook records a refund.
-  const idempotencyKey = `refund:${row.id}:${amount}:${row.refundedCents}`;
   if (!isStripeEnabled()) throw new DalError("INVALID", "Stripe is not configured, so card payments cannot be refunded here.");
   // refund_application_fee only applies to a direct charge on a connected account that carried a
   // GBYS application fee. Platform charges (GBYS-run programs) have none, and Stripe rejects the flag there.
   const refundsApplicationFee = row.stripeAccountId !== null && (row.platformFeeChargedCents ?? 0) > 0;
+  // The key repeats for a double-submit of the same refund (same amount, same already-refunded
+  // balance) and changes once the webhook records a refund. It also encodes the request shape
+  // (application-fee flag): Stripe rejects a reused key whose parameters differ, which is what
+  // happened to a retry after the fee flag was fixed.
+  const idempotencyKey = `refund:${row.id}:${amount}:${row.refundedCents}:fee${refundsApplicationFee ? 1 : 0}`;
   let refund: Stripe.Refund;
   try {
     refund = await getStripe().refunds.create(
