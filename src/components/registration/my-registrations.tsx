@@ -136,7 +136,7 @@ export function MyRegistrations({ registrations }: { registrations: MyRegistrati
                     <Button size="sm" variant="danger" onClick={() => { setError(null); setWithdrawing(r); }}>
                       Withdraw
                     </Button>
-                  ) : r.withdrawBlockedReason ? (
+                  ) : r.withdrawBlockedReason && !refundedOnly ? (
                     <span className="text-xs text-stone-400">{r.withdrawBlockedReason}</span>
                   ) : null}
                 </div>
