@@ -25,22 +25,49 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-async function sendEmail({ to, subject, html }: { to: string; subject: string; html: string }) {
+async function sendEmail({
+  to,
+  subject,
+  html,
+  text,
+  replyTo,
+}: {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+  replyTo?: string;
+}) {
   const nuntly = getClient();
   if (!nuntly) {
     // No API key configured (local dev / CI): log instead of sending.
     console.log(`[EMAIL not sent: NUNTLY_API_KEY missing] to=${to} subject="${subject}"\n${html}`);
     return;
   }
-  await nuntly.emails.send({ from: fromAddress(), to, subject, html });
+  await nuntly.emails.send({
+    from: fromAddress(),
+    to,
+    subject,
+    html,
+    ...(text ? { text } : {}),
+    ...(replyTo ? { reply_to: replyTo } : {}),
+  });
 }
 
 /**
  * Generic HTML email for feature modules that build their own templates
- * (finance invoices, donation receipts). Callers must escape every interpolated
- * value with escapeHtml. Logs instead of sending when NUNTLY_API_KEY is missing.
+ * (finance invoices, donation receipts, registration receipts). Callers must
+ * escape every interpolated value with escapeHtml. `text` is an optional plain-text
+ * alternative and `replyTo` a single address. Logs instead of sending when
+ * NUNTLY_API_KEY is missing.
  */
-export async function sendHtmlEmail(args: { to: string; subject: string; html: string }): Promise<void> {
+export async function sendHtmlEmail(args: {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+  replyTo?: string;
+}): Promise<void> {
   await sendEmail(args);
 }
 

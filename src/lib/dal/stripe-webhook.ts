@@ -18,6 +18,7 @@ import { escapeHtml } from "@/lib/email";
 import { formatCents } from "@/lib/format";
 import { handleAccountUpdated } from "./stripe-connect";
 import { handlePayoutEvent, postPaymentEventSafely } from "./finance-autopost";
+import { notifyPaymentReceived, notifyRefund } from "./registration-notifications";
 import { handleChargeRefunded, handleDisputeEvent } from "./stripe-refunds";
 
 /**
@@ -129,9 +130,19 @@ async function dispatch(tx: DbTx, event: Stripe.Event, afterCommit: AfterCommit)
         );
       return;
     }
-    case "charge.refunded":
-      await handleChargeRefunded(tx, event.data.object as Stripe.Charge, acct);
+    case "charge.refunded": {
+      const refund = await handleChargeRefunded(tx, event.data.object as Stripe.Charge, acct);
+      if (refund) {
+        afterCommit.push(() =>
+          notifyRefund(refund.registrationId, {
+            amountCents: refund.newlyRefundedCents,
+            totalRefundedCents: refund.totalRefundedCents,
+            fully: refund.fullyRefunded,
+          }),
+        );
+      }
       return;
+    }
     case "charge.dispute.created":
       await handleDisputeEvent(tx, event.data.object as Stripe.Dispute, acct, "opened");
       return;
@@ -290,6 +301,8 @@ async function applySessionPaid(
         stripePaymentIntentId: pi,
       })
       .where(eq(registrations.id, reg.id));
+    // The family's receipt: only for the payment that actually settled the registration.
+    afterCommit.push(() => notifyPaymentReceived(reg.id));
   }
   await writeAudit(
     {
