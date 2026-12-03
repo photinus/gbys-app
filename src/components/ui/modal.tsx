@@ -11,9 +11,11 @@ export interface ModalProps {
   description?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
+  /** Wider dialog for embedded third-party forms. */
+  wide?: boolean;
 }
 
-export function Modal({ open, onClose, title, description, children, footer }: ModalProps) {
+export function Modal({ open, onClose, title, description, children, footer, wide }: ModalProps) {
   const ref = useDialog(open, onClose);
 
   // Click on the backdrop (the dialog element itself) closes.
@@ -25,7 +27,7 @@ export function Modal({ open, onClose, title, description, children, footer }: M
     <dialog
       ref={ref}
       onClick={onClick}
-      className="gbys-modal m-auto w-full max-w-lg max-h-[90vh] overflow-hidden rounded-[28px] bg-white p-0 text-charcoal shadow-2xl border border-line backdrop:bg-charcoal/40 backdrop:backdrop-blur-[2px]"
+      className={`gbys-modal m-auto w-full ${wide ? "max-w-2xl" : "max-w-lg"} max-h-[90vh] overflow-hidden rounded-[28px] bg-white p-0 text-charcoal shadow-2xl border border-line backdrop:bg-charcoal/40 backdrop:backdrop-blur-[2px]`}
     >
       {open ? (
         <div className="flex max-h-[90vh] flex-col">

@@ -18,6 +18,16 @@ export function isStripeEnabled(): boolean {
   return !!process.env.STRIPE_SECRET_KEY;
 }
 
+/**
+ * Publishable key for Stripe.js (embedded checkout). Read at request time through a
+ * variable key so Next does not freeze it into the bundle at build time.
+ */
+export function getPublishableKey(): string | null {
+  const name = "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY";
+  const key = (process.env[name] ?? process.env.STRIPE_PUBLISHABLE_KEY ?? "").trim();
+  return /^pk_(test|live)_/.test(key) ? key : null;
+}
+
 /** Lazily constructed client; throws only when called without a key. */
 export function getStripe(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;

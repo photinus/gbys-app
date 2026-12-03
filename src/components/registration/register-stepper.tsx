@@ -368,7 +368,7 @@ export function RegisterStepper({
               </p>
               <p className="mt-1 text-xs leading-relaxed">
                 {state.data.canPayOnline
-                  ? "Pay now by card on a secure Stripe page, or pay your program by cash or check and a coordinator will record it."
+                  ? "Pay now by card with secure Stripe checkout, or pay your program by cash or check and a coordinator will record it."
                   : "Pay your program by cash or check; a coordinator will record it."}
               </p>
             </div>

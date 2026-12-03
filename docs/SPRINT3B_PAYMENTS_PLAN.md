@@ -15,7 +15,7 @@ Earlier conventions still apply:
   - Partner programs use **direct charges** on their own **Standard** connected account, so the league is the merchant of record and handles refunds and disputes in its own dashboard.
 - **Platform fee:** configured per partner program by the board. It is a flat amount plus basis points and defaults to $0. It is never charged on GBYS-run programs.
 - **Card fees:** the program absorbs them. Families pay exactly the posted fee.
-- **Card data:** families pay on Stripe-hosted Checkout, and the app never sees card data.
+- **Card data:** families pay in Stripe Embedded Checkout (a Stripe-hosted iframe inside a modal), and the app never sees card data.
 
 ## 0. Done by the orchestrator (read it, don't redo it)
 
