@@ -59,9 +59,24 @@ is dropped unless the sender is registered: in Apple Developer, go to Sign in wi
 Communication and add the sending domain/address (the domain of `NUNTLY_FROM_EMAIL`), with SPF and DKIM
 set up for it. Without this, magic links and notifications never reach those users.
 
+## Environments and release flow
+
+Railway project `gbys-app` has two environments:
+
+| Environment | `web` builds from | URL | Purpose |
+|---|---|---|---|
+| `staging` | `staging` branch | `test-app.goldbeachyouthsports.org` | Test builds before they reach real users |
+| `production` | `main` branch | production domain | Live site |
+
+Flow: merge or push feature work to `staging`, let Railway deploy it, test there (sign-in, registration,
+payments in Stripe test mode, emails), then merge `staging` into `main` to release. Staging has its own
+`web`, `Postgres`, cron services and variables, so set every variable (`DATABASE_URL`,
+`BETTER_AUTH_URL`, `CRON_SECRET`, `S3_*`, Stripe/Nuntly keys) per environment; never copy production
+secrets or live Stripe keys into staging. Apple Sign in needs the staging domain added to its allowed domains.
+
 ## Deploying (Railway)
 
-- `web` builds from `main`. Set the pre-deploy command to `npm run db:migrate:prod`
+- `web` builds from `main` in production and from `staging` in the staging environment. Set the pre-deploy command to `npm run db:migrate:prod`
   (runs `scripts/migrate.mjs` using production dependencies only).
 - Required variables: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `CRON_SECRET`,
   `S3_*`. Optional until configured: `GOOGLE_CLIENT_ID/SECRET` (Google button is hidden

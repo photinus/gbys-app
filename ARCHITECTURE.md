@@ -61,8 +61,12 @@ gbys-platform/
 └── package.json
 ```
 
+## Railway Environments
+The Railway project has two environments with the same service topology: **`production`** (deploys from `main`) and **`staging`** (deploys from the `staging` branch, served at `test-app.goldbeachyouthsports.org`). Every build is tested on staging before `staging` is merged into `main`. Variables, databases and cron services are per environment, so staging never touches production data or live payment keys.
+
 ## Railway Service Topology
-1. **`web` (Next.js App):** Deployed from GitHub `main` branch. Connects to Postgres over `DATABASE_URL` (private network).
+(Applies to each environment.)
+1. **`web` (Next.js App):** Deployed from GitHub `main` branch (production) or `staging` branch (staging). Connects to Postgres over `DATABASE_URL` (private network).
 2. **`postgres` (Managed PostgreSQL):** Enable automated daily backups immediately upon provisioning.
 3. **`cron-compliance` (Railway Cron Service):**
    - Schedule: `0 15 * * *` (7:00 AM PST / 8:00 AM PDT)
