@@ -2,13 +2,15 @@ import { EmptyState } from "@/components/ui";
 import type { OpenSeason } from "@/lib/dal/registrations";
 import { OpenSeasonCard } from "./open-season-card";
 
-export function OpenRegistrationsSection({ seasons }: { seasons: OpenSeason[] }) {
+export function OpenRegistrationsSection({ seasons, signedIn = false }: { seasons: OpenSeason[]; signedIn?: boolean }) {
   return (
     <section id="open-registrations" aria-labelledby="open-registrations-title" className="mt-14">
       <h2 id="open-registrations-title" className="text-2xl font-bold tracking-tight text-charcoal">
         Open registrations
       </h2>
-      <p className="mt-1 text-sm text-stone-500">Sign your athlete up. You will be asked to sign in first.</p>
+      <p className="mt-1 text-sm text-stone-500">
+        {signedIn ? "Sign your athlete up." : "Sign your athlete up. You will be asked to sign in first."}
+      </p>
       <div className="mt-5">
         {seasons.length === 0 ? (
           <EmptyState
