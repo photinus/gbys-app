@@ -19,7 +19,7 @@ import { useActionForm } from "@/components/household/use-action-form";
 import type { RosterRow } from "@/lib/dal/rosters";
 import { formatCents, formatDate, formatDateTime } from "@/lib/format";
 import { formatPhone } from "@/lib/validation/household";
-import { OFFLINE_METHOD_LABELS, OFFLINE_METHODS, type RosterFilter } from "@/lib/validation/rosters";
+import { dollarsToCents, OFFLINE_METHOD_LABELS, OFFLINE_METHODS, type RosterFilter } from "@/lib/validation/rosters";
 import { cn } from "@/lib/utils";
 import {
   cancelRegistrationAction,
@@ -43,6 +43,11 @@ function canRefund(r: RosterRow): boolean {
     r.paymentStatus === "paid" &&
     (r.amountPaidCents ?? 0) - r.refundedCents > 0
   );
+}
+
+/** Fully refunded, yet still a live registration: on the roster, team and emergency sheet. */
+function refundedStillLive(r: RosterRow): boolean {
+  return !r.cancelledAt && r.paymentStatus === "refunded";
 }
 
 type Dialog = { kind: "pay" | "cancel" | "void" | "refund"; row: RosterRow } | null;
@@ -107,6 +112,18 @@ export function RosterTable({
                       <div className="text-xs text-stone-500">{r.age !== null ? `Age ${r.age}` : ""}</div>
                     </div>
                   </div>
+                  {refundedStillLive(r) ? (
+                    <div className="mt-1" data-testid="refunded-still-live">
+                      <Badge tone="warning">Refunded, still on roster</Badge>
+                      {canManage ? (
+                        <div className="mt-1.5">
+                          <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: "cancel", row: r })}>
+                            Cancel registration
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {r.cancelledAt ? (
                     <div className="mt-1">
                       <Badge tone="danger">Cancelled {formatDate(r.cancelledAt)}</Badge>
@@ -315,11 +332,17 @@ function CancelForm({ row, basePath, onDone }: { row: RosterRow; basePath: strin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
-  const paid = row.paymentStatus !== "unpaid";
+  const refunded = row.paymentStatus === "refunded";
+  const paid = row.paymentStatus !== "unpaid" && !refunded;
   return (
     <form onSubmit={onSubmit} className="space-y-4" aria-busy={pending}>
       <input type="hidden" name="registrationId" value={row.registrationId} />
       <input type="hidden" name="path" value={basePath} />
+      {refunded ? (
+        <p className="rounded-xl bg-alabaster px-3.5 py-2.5 text-xs font-medium text-stone-700">
+          This payment was already refunded. Cancelling removes {row.athleteName} from the roster, their team and the emergency sheet.
+        </p>
+      ) : null}
       {paid ? (
         <p className="rounded-xl bg-amber-soft/40 px-3.5 py-2.5 text-xs font-medium text-amber-950">
           {row.paymentMethod === "stripe"
@@ -328,7 +351,7 @@ function CancelForm({ row, basePath, onDone }: { row: RosterRow; basePath: strin
         </p>
       ) : null}
       <Field label="Reason">
-        <Textarea name="reason" rows={3} maxLength={500} required disabled={pending} />
+        <Textarea name="reason" rows={3} maxLength={500} required disabled={pending} defaultValue={refunded ? "Refunded in full" : undefined} />
       </Field>
       <FormError state={state} />
       <div className="flex items-center justify-end gap-2.5">
@@ -385,10 +408,18 @@ function RefundForm({ row, basePath, onDone }: { row: RosterRow; basePath: strin
   const router = useRouter();
   const { state, pending, onSubmit } = useActionForm(refundRegistrationAction);
   const remaining = (row.amountPaidCents ?? 0) - row.refundedCents;
+  const [amount, setAmount] = useState((remaining / 100).toFixed(2));
+  // Until staff touch the box, it follows the amount: on for a full refund, off for a partial one.
+  const [cancelOverride, setCancelOverride] = useState<boolean | null>(null);
+  const isFull = dollarsToCents(amount.trim()) === remaining;
+  const cancelToo = cancelOverride ?? isFull;
 
   useEffect(() => {
     if (state?.ok) {
-      toast.success("Refund submitted", "It will appear here once Stripe confirms.");
+      const { cancelled, cancelError } = state.data;
+      if (cancelError) toast.error("Refund submitted, but not cancelled", cancelError);
+      else if (cancelled) toast.success("Refund submitted and registration cancelled", "The refund will appear here once Stripe confirms.");
+      else toast.success("Refund submitted", "It will appear here once Stripe confirms.");
       router.refresh();
       onDone();
     }
@@ -403,18 +434,44 @@ function RefundForm({ row, basePath, onDone }: { row: RosterRow; basePath: strin
         label="Refund amount ($)"
         hint={`Up to ${formatCents(remaining)}. Partial refunds are fine; any platform fee is returned proportionally.`}
       >
-        <Input name="amount" inputMode="decimal" defaultValue={(remaining / 100).toFixed(2)} disabled={pending} required />
+        <Input
+          name="amount"
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          disabled={pending}
+          required
+        />
       </Field>
       <Field label="Reason (kept in the audit log)">
         <Textarea name="reason" rows={3} maxLength={500} required disabled={pending} />
       </Field>
+      {row.cancelledAt ? null : (
+        <label className="flex items-start gap-3 text-sm text-charcoal">
+          <input
+            type="checkbox"
+            name="cancelToo"
+            checked={cancelToo}
+            onChange={(e) => setCancelOverride(e.target.checked)}
+            disabled={pending}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-charcoal"
+            data-testid="refund-cancel-too"
+          />
+          <span>
+            Also cancel this registration
+            <span className="mt-0.5 block text-xs text-stone-500">
+              Removes {row.athleteName} from the roster, their team and the emergency sheet. Leave unchecked for a partial refund or if they are still taking part.
+            </span>
+          </span>
+        </label>
+      )}
       <FormError state={state} />
       <div className="flex items-center justify-end gap-2.5">
         <Button variant="ghost" onClick={onDone} disabled={pending}>
           Close
         </Button>
         <Button type="submit" variant="danger" disabled={pending}>
-          {pending ? "Submitting..." : "Refund"}
+          {pending ? "Submitting..." : cancelToo && !row.cancelledAt ? "Refund and cancel" : "Refund"}
         </Button>
       </div>
     </form>

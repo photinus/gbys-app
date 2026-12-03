@@ -243,10 +243,13 @@ export async function listSeasonRegistrations(
 
   const live = all.filter((r) => !r.cancelledAt);
   const isPaid = (r: RosterRow) => r.paymentStatus === "paid" || r.paymentStatus === "waived_scholarship";
+  // "Unpaid" means money is still owed. A fully refunded registration owes nothing; it is flagged
+  // on the roster instead ("Refunded, still on roster") until staff cancel it.
+  const isOwing = (r: RosterRow) => r.paymentStatus === "unpaid" || r.paymentStatus === "pending";
   const kpis: RosterKpis = {
     registered: live.length,
     paid: live.filter(isPaid).length,
-    unpaid: live.filter((r) => !isPaid(r)).length,
+    unpaid: live.filter(isOwing).length,
     collectedCents: live
       .filter((r) => r.paymentStatus === "paid")
       .reduce((n, r) => n + Math.max(0, (r.amountPaidCents ?? 0) - r.refundedCents), 0),
@@ -255,7 +258,7 @@ export async function listSeasonRegistrations(
   let rows: RosterRow[];
   switch (filter) {
     case "unpaid":
-      rows = live.filter((r) => !isPaid(r));
+      rows = live.filter(isOwing);
       break;
     case "paid":
       rows = live.filter(isPaid);
@@ -460,11 +463,16 @@ export async function voidOfflinePayment(
   });
 }
 
-/** Returns a warning string when the cancelled registration had been paid. */
+/**
+ * Returns a warning string when the cancelled registration had been paid and not yet refunded.
+ * `afterRefund` is set when the caller has just asked Stripe for the refund (the webhook flips
+ * paymentStatus to "refunded" a moment later), so the "use Refund" warning would be wrong.
+ */
 export async function cancelRegistration(
   ctx: SessionContext,
   registrationId: string,
-  reason: string
+  reason: string,
+  opts: { afterRefund?: boolean } = {}
 ): Promise<{ warning: string | null }> {
   const why = reasonSchema.parse(reason);
   return db.transaction(async (tx) => {
@@ -495,6 +503,7 @@ export async function cancelRegistration(
           seasonId: row.seasonId,
           reason: why,
           wasPaid,
+          afterRefund: opts.afterRefund === true,
           paymentStatus: row.paymentStatus,
           paymentMethod: row.paymentMethod,
           amountPaidCents: row.amountPaidCents,
@@ -502,7 +511,7 @@ export async function cancelRegistration(
       },
       tx
     );
-    return { warning: wasPaid && row.paymentStatus !== "refunded" ? (row.paymentMethod === "stripe" ? REFUND_WARNING_STRIPE : REFUND_WARNING_OFFLINE) : null };
+    return { warning: wasPaid && !opts.afterRefund && row.paymentStatus !== "refunded" ? (row.paymentMethod === "stripe" ? REFUND_WARNING_STRIPE : REFUND_WARNING_OFFLINE) : null };
   });
 }
 

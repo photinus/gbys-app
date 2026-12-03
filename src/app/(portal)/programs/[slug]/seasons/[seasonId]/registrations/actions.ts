@@ -59,16 +59,39 @@ export async function cancelRegistrationAction(
   return result;
 }
 
+export interface RefundActionResult {
+  amountCents: number;
+  /** The registration was cancelled as part of the refund. */
+  cancelled: boolean;
+  /** Set when the refund went through but the follow-up cancel did not. */
+  cancelError: string | null;
+}
+
 export async function refundRegistrationAction(
-  _prev: ActionResult<{ amountCents: number }> | null,
+  _prev: ActionResult<RefundActionResult> | null,
   fd: FormData
-): Promise<ActionResult<{ amountCents: number }>> {
+): Promise<ActionResult<RefundActionResult>> {
   const raw = str(fd, "amount").trim();
   const cents = raw === "" ? undefined : dollarsToCents(raw);
+  const registrationId = str(fd, "registrationId");
+  const reason = str(fd, "reason");
   const result = await runAction(async (ctx) => {
     if (cents === null) throw new DalError("INVALID", "Enter a valid amount, e.g. 25.00.");
-    const r = await refundRegistration(ctx, str(fd, "registrationId"), { amountCents: cents, reason: str(fd, "reason") });
-    return { amountCents: r.amountCents };
+    const r = await refundRegistration(ctx, registrationId, { amountCents: cents, reason });
+    // Staff opted to also take the athlete off the roster, team and emergency sheet. The money has
+    // already been sent back at this point, so a failed cancel is reported, not thrown.
+    let cancelled = false;
+    let cancelError: string | null = null;
+    if (str(fd, "cancelToo") === "on") {
+      try {
+        await cancelRegistration(ctx, registrationId, `Refunded: ${reason.trim()}`.slice(0, 500), { afterRefund: true });
+        cancelled = true;
+      } catch (err) {
+        cancelError =
+          err instanceof DalError ? err.message : "The refund went through, but the registration could not be cancelled. Cancel it from the roster.";
+      }
+    }
+    return { amountCents: r.amountCents, cancelled, cancelError };
   });
   if (result.ok) revalidateRoster(str(fd, "path"));
   return result;
