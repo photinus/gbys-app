@@ -7,6 +7,7 @@ import { withdrawRegistrationAction } from "@/app/(portal)/registrations/actions
 import { Badge, Button, buttonStyles, Card, EmptyState, Modal, useToast, type BadgeTone } from "@/components/ui";
 import type { MyRegistration } from "@/lib/dal/registrations";
 import { formatCents, formatDate, formatDob } from "@/lib/format";
+import { FeeHelp } from "./fee-help";
 import { PayNowButton } from "./pay-now-button";
 import { SignedWaiverSheet } from "./signed-waiver-sheet";
 
@@ -14,7 +15,7 @@ const PAYMENT: Record<MyRegistration["paymentStatus"], { label: string; tone: Ba
   unpaid: { label: "Payment due", tone: "warning" },
   pending: { label: "Payment pending", tone: "info" },
   paid: { label: "Paid", tone: "success" },
-  waived_scholarship: { label: "Scholarship", tone: "success" },
+  waived_scholarship: { label: "Nothing due", tone: "success" },
   refunded: { label: "Refunded", tone: "neutral" },
 };
 
@@ -58,6 +59,8 @@ export function MyRegistrations({ registrations }: { registrations: MyRegistrati
         {registrations.map((r) => {
           const pay = PAYMENT[r.paymentStatus];
           const cancelled = r.status === "cancelled";
+          // Fully refunded but staff have not cancelled it yet: say "Refunded", not "Registered".
+          const refundedOnly = !cancelled && r.paymentStatus === "refunded";
           return (
             <li key={r.id}>
               <Card className={cancelled ? "opacity-80" : undefined}>
@@ -69,8 +72,16 @@ export function MyRegistrations({ registrations }: { registrations: MyRegistrati
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {cancelled ? <Badge tone="danger">Cancelled</Badge> : <Badge tone="success">Registered</Badge>}
-                    {!cancelled ? <Badge tone={pay.tone}>{pay.label}</Badge> : null}
+                    {cancelled ? (
+                      <Badge tone="danger">Cancelled</Badge>
+                    ) : refundedOnly ? (
+                      <Badge tone="neutral">Refunded</Badge>
+                    ) : (
+                      <>
+                        <Badge tone="success">Registered</Badge>
+                        <Badge tone={pay.tone}>{pay.label}</Badge>
+                      </>
+                    )}
                   </div>
                 </div>
                 <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-4">
@@ -98,12 +109,21 @@ export function MyRegistrations({ registrations }: { registrations: MyRegistrati
                     Cancelled{r.cancelledAt ? ` ${formatDate(r.cancelledAt)}` : ""}
                     {r.cancellationReason ? `: ${r.cancellationReason}` : ""}
                   </p>
+                ) : refundedOnly ? (
+                  <p className="mt-3 text-xs text-stone-500" data-testid="registration-refunded-note">
+                    Your payment was refunded. If you still plan to take part, contact the program.
+                  </p>
                 ) : r.paymentStatus === "unpaid" ? (
                   <p className="mt-3 text-xs text-stone-500">
                     {r.canPayOnline
                       ? "Pay online by card, or pay your program by cash or check and a coordinator will record it."
                       : "Pay your program by cash or check; a coordinator will record it."}
                   </p>
+                ) : null}
+                {!cancelled && r.paymentStatus === "unpaid" ? (
+                  <div className="mt-3">
+                    <FeeHelp registrationId={r.id} canRequest={r.canRequestFeeHelp} feeHelp={r.feeHelp} />
+                  </div>
                 ) : null}
                 <div className="mt-4 flex flex-wrap items-start gap-2">
                   {r.canPayOnline ? <PayNowButton registrationId={r.id} amountCents={r.feeCents} /> : null}
