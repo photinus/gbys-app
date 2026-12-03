@@ -30,9 +30,15 @@ export default async function LandingPage() {
           stay in sync with GBYS programs and partner leagues.
         </p>
         <div className="mt-7 flex flex-wrap items-center gap-2.5">
-          <Link href="/sign-in" className={buttonStyles({ size: "md" })}>
-            Sign in
-          </Link>
+          {ctx ? (
+            <Link href="/dashboard" className={buttonStyles({ size: "md" })}>
+              Go to my dashboard
+            </Link>
+          ) : (
+            <Link href="/sign-in" className={buttonStyles({ size: "md" })}>
+              Sign in
+            </Link>
+          )}
           <a href="#open-registrations" className={buttonStyles({ variant: "secondary" })}>
             Open registrations
           </a>
@@ -42,7 +48,7 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      <OpenRegistrationsSection seasons={open} />
+      <OpenRegistrationsSection seasons={open} signedIn={!!ctx} />
 
       <section id="how-it-works" className="mt-14 grid grid-cols-1 gap-4 md:grid-cols-3">
         <PastelCard tone="lavender" title="Household and athletes">
