@@ -5,6 +5,7 @@ import { db, type DbOrTx, type DbTx } from "@/db";
 import { programs, seasons } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
 import { getStripe, isStripeEnabled, computePlatformFeeCents, paymentRouteFor, type PaymentRoute } from "@/lib/stripe";
+import { createConnectAccount, createOnboardingLink } from "@/lib/stripe-accounts";
 import { platformFeeSchema, type PlatformFeeInput } from "@/lib/validation/payments-settings";
 import { computeSeasonStatus } from "@/lib/validation/seasons";
 import { DalError, isBoard, type SessionContext } from "./context";
@@ -12,7 +13,8 @@ import { assertProgramReachable, canManageProgram } from "./permissions";
 
 /**
  * Stripe Connect onboarding + program payment settings (Sprint 3b, worker PA).
- * Partner programs are Standard connected accounts (direct charges); GBYS-run
+ * Partner programs are connected accounts with the full Stripe Dashboard (direct
+ * charges), created through Accounts v2 (@/lib/stripe-accounts); GBYS-run
  * programs charge on the platform account and never onboard.
  * CONTRACT used by the webhook (worker PB): handleAccountUpdated(account).
  */
@@ -130,7 +132,7 @@ export async function getPaymentSetup(ctx: SessionContext, programId: string): P
 }
 
 /**
- * Creates (once) the program's Standard account and returns a fresh Account Link URL.
+ * Creates (once) the program's connected account and returns a fresh Account Link URL.
  * The program row is locked FOR UPDATE across the check-and-create, so concurrent
  * clicks produce exactly one connected account.
  */
@@ -148,18 +150,9 @@ export async function startOnboarding(ctx: SessionContext, programId: string): P
     let created = false;
     if (!accountId) {
       try {
-        const account = await getStripe().accounts.create(
-          {
-            type: "standard",
-            email: ctx.email,
-            business_profile: { name: p.name },
-            metadata: { programId: p.id },
-          },
-          { idempotencyKey: `connect-account:${p.id}` }
-        );
-        accountId = account.id;
+        accountId = await createConnectAccount({ programId: p.id, programName: p.name, email: ctx.email });
       } catch (err) {
-        console.error("[stripe-connect] accounts.create failed", (err as Error).message);
+        console.error("[stripe-connect] v2 accounts.create failed", (err as Error).message);
         throw stripeFailed();
       }
       await tx.update(programs).set({ stripeAccountId: accountId }).where(eq(programs.id, p.id));
@@ -179,15 +172,13 @@ export async function startOnboarding(ctx: SessionContext, programId: string): P
   });
 
   try {
-    const link = await getStripe().accountLinks.create({
-      account: prepared.accountId,
-      type: "account_onboarding",
-      refresh_url: `${appBase()}/programs/${prepared.slug}/payments/refresh`,
-      return_url: `${appBase()}/programs/${prepared.slug}/payments/return`,
+    const url = await createOnboardingLink(prepared.accountId, {
+      refreshUrl: `${appBase()}/programs/${prepared.slug}/payments/refresh`,
+      returnUrl: `${appBase()}/programs/${prepared.slug}/payments/return`,
     });
-    return { url: link.url, slug: prepared.slug };
+    return { url, slug: prepared.slug };
   } catch (err) {
-    console.error("[stripe-connect] accountLinks.create failed", (err as Error).message);
+    console.error("[stripe-connect] account link failed", (err as Error).message);
     throw stripeFailed();
   }
 }
@@ -243,7 +234,10 @@ async function applyAccountState(
   return { ...after, changed };
 }
 
-/** Pulls the account from Stripe and syncs the program (Account Link return route and "Check status"). */
+/**
+ * Pulls the account from Stripe and syncs the program (Account Link return route and "Check status").
+ * Reads through Accounts v1 on purpose: it serves both v1- and v2-created ids with the same flags.
+ */
 export async function refreshAccountStatus(
   ctx: SessionContext,
   programId: string
