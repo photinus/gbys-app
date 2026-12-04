@@ -69,6 +69,7 @@ export default async function SeasonRegistrationsPage({
           basePath={path}
           canManage={header.canManage}
           isBoard={header.isBoard}
+          requestCount={roster.kpis.scholarshipRequests}
         />
       </Card>
     </div>

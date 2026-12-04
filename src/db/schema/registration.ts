@@ -13,7 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { users } from "./auth";
 import { athletes } from "./household";
-import { seasons, waiverVersions } from "./programs";
+import { programs, seasons, waiverVersions } from "./programs";
 
 export const paymentStatusEnum = pgEnum("payment_status", [
   "unpaid",
@@ -161,3 +161,52 @@ export const webhookEvents = pgTable("webhook_events", {
   eventType: text("event_type").notNull(),
   processedAt: timestamp("processed_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const scholarshipRequestStatusEnum = pgEnum("scholarship_request_status", [
+  "pending",
+  "approved",
+  "declined",
+  "withdrawn",
+]);
+
+/**
+ * A guardian's ask for a fee waiver on one registration. History is kept: a declined or
+ * withdrawn request stays, and the family may file a new one. At most one request per
+ * registration is pending at a time. Approval records the waiver through the normal offline
+ * payment path (payment_events + audit), so this table only tracks the conversation.
+ * The note is free text written by a family: never copy it into audit metadata or emails.
+ */
+export const scholarshipRequests = pgTable(
+  "scholarship_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    registrationId: uuid("registration_id")
+      .notNull()
+      .references(() => registrations.id),
+    programId: uuid("program_id")
+      .notNull()
+      .references(() => programs.id),
+    requestedByUserId: text("requested_by_user_id")
+      .notNull()
+      .references(() => users.id),
+    note: text("note"),
+    status: scholarshipRequestStatusEnum("status").notNull().default("pending"),
+    decidedByUserId: text("decided_by_user_id").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+    /** Why a pending request was closed without a decision: paid | waived | cancelled | refunded. */
+    closedReason: text("closed_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    uniqueIndex("scholarship_requests_open_idx")
+      .on(t.registrationId)
+      .where(sql`${t.status} = 'pending'`),
+    index("scholarship_requests_program_status_idx").on(t.programId, t.status),
+    index("scholarship_requests_registration_idx").on(t.registrationId),
+  ]
+);

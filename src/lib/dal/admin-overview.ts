@@ -8,7 +8,6 @@ import {
   seasons,
   userCredentials,
   users,
-  volunteerLogs,
   volunteerShiftSignups,
   volunteerRoleAssignments,
   volunteerShifts,
@@ -19,6 +18,7 @@ import { isFeatureEnabled } from "@/lib/features";
 import { defaultGrantFilters } from "@/lib/validation/grants";
 import { computeSeasonStatus } from "@/lib/validation/seasons";
 import { DalError, isBoard, type SessionContext } from "./context";
+import { countBoardQueues } from "./activity-counts";
 import { getGrantReport, getRoleCommitments, termOverlapsRange } from "./grants";
 
 function requireBoard(ctx: SessionContext) {
@@ -26,7 +26,6 @@ function requireBoard(ctx: SessionContext) {
 }
 
 const DAY_MS = 86_400_000;
-const EXPIRING_WINDOW_DAYS = 30; // same window as the compliance summary / queue
 
 export interface OverviewSeason {
   id: string;
@@ -112,7 +111,6 @@ export async function getAdminOverview(ctx: SessionContext, now: Date = new Date
   const today = utcToLaDateInput(now);
   const year = Number(today.slice(0, 4));
   const monthStart = laDateInputToUtc(`${today.slice(0, 7)}-01`, false);
-  const soon = new Date(now.getTime() + EXPIRING_WINDOW_DAYS * DAY_MS);
   const weekAhead = new Date(now.getTime() + 7 * DAY_MS);
   const shiftsEnabled = isFeatureEnabled("volunteerShifts");
   const yearRange = { from: `${year}-01-01`, to: `${year}-12-31` };
@@ -121,9 +119,7 @@ export async function getAdminOverview(ctx: SessionContext, now: Date = new Date
     activeVolRow,
     verifiedMonthRow,
     partnerRows,
-    credRow,
-    hoursRow,
-    bouncedRow,
+    boardCounts,
     seasonRows,
     shiftCountRow,
     shiftRows,
@@ -154,23 +150,8 @@ export async function getAdminOverview(ctx: SessionContext, now: Date = new Date
       .from(programs)
       .where(and(eq(programs.isActive, true), isNull(programs.deletedAt), eq(programs.isIndependentPartner, true)))
       .orderBy(asc(programs.name)),
-    db
-      .select({
-        pending: sql<number>`count(*) filter (where ${userCredentials.status} = 'pending_review')::int`,
-        expiring: sql<number>`count(*) filter (where ${userCredentials.status} = 'verified' and ${userCredentials.expiresAt} >= ${now} and ${userCredentials.expiresAt} <= ${soon})::int`,
-      })
-      .from(userCredentials)
-      .innerJoin(users, eq(users.id, userCredentials.userId))
-      .where(isNull(users.deletedAt)),
-    db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(volunteerLogs)
-      .innerJoin(users, eq(users.id, volunteerLogs.userId))
-      .where(and(eq(volunteerLogs.verificationMethod, "self_reported"), isNull(volunteerLogs.deletedAt))),
-    db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(users)
-      .where(and(isNull(users.deletedAt), eq(users.emailBounced, true))),
+    // pending/expiring credentials, pending hours, bounced emails: shared with the dashboard's staff band.
+    countBoardQueues(now),
     // Every active season of a live program; "open"/"draft waiver" are decided in JS via computeSeasonStatus.
     db
       .select({
@@ -301,12 +282,12 @@ export async function getAdminOverview(ctx: SessionContext, now: Date = new Date
       partnerLeagueNames: partnerRows.map((p) => p.name),
     },
     attention: {
-      pendingCredentials: credRow[0]?.pending ?? 0,
-      expiringCredentials: credRow[0]?.expiring ?? 0,
-      pendingHours: hoursRow[0]?.n ?? 0,
+      pendingCredentials: boardCounts.pendingCredentials,
+      expiringCredentials: boardCounts.expiringCredentials,
+      pendingHours: boardCounts.pendingHours,
       unpaidRegistrations: unpaidByProgram.reduce((s, p) => s + p.count, 0),
       unpaidByProgram,
-      bouncedEmails: bouncedRow[0]?.n ?? 0,
+      bouncedEmails: boardCounts.bouncedEmails,
       pendingRoleSignups,
       draftWaiverSeasons: open
         .filter((s) => s.draftWaiver)

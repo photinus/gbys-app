@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, type DbOrTx } from "@/db";
 import { programs } from "@/db/schema";
+import { manageProgramIdsFor } from "@/lib/staff-activity";
 import { DalError, hasProgramRole, isBoard, type SessionContext } from "./context";
 
 /**
@@ -49,6 +50,14 @@ export const PROGRAM_STAFF_ROLES = ["program_admin", "head_coach", "assistant_co
 /** Create/edit seasons and waivers, record offline payments, cancel registrations. */
 export function canManageProgram(ctx: SessionContext, programId: string): boolean {
   return isBoard(ctx) || hasProgramRole(ctx, programId, ["program_admin"]);
+}
+
+/**
+ * Programs ctx may MANAGE (same rule as canManageProgram): "all" for the board, else the programs where
+ * ctx is a program_admin. Coaches and team staff manage nothing, so their list is empty.
+ */
+export function manageProgramIds(ctx: SessionContext): "all" | string[] {
+  return manageProgramIdsFor(ctx.orgRole, ctx.programRoles);
 }
 
 /** See the season roster and the (audited) team emergency sheet. */

@@ -59,9 +59,24 @@ is dropped unless the sender is registered: in Apple Developer, go to Sign in wi
 Communication and add the sending domain/address (the domain of `NUNTLY_FROM_EMAIL`), with SPF and DKIM
 set up for it. Without this, magic links and notifications never reach those users.
 
+## Environments and release flow
+
+Railway project `gbys-app` has two environments:
+
+| Environment | `web` builds from | URL | Purpose |
+|---|---|---|---|
+| `staging` | `staging` branch | `test-app.goldbeachyouthsports.org` | Test builds before they reach real users |
+| `production` | `main` branch | production domain | Live site |
+
+Flow: merge or push feature work to `staging`, let Railway deploy it, test there (sign-in, registration,
+payments in Stripe test mode, emails), then merge `staging` into `main` to release. Staging has its own
+`web`, `Postgres`, cron services and variables, so set every variable (`DATABASE_URL`,
+`BETTER_AUTH_URL`, `CRON_SECRET`, `S3_*`, Stripe/Nuntly keys) per environment; never copy production
+secrets or live Stripe keys into staging. Apple Sign in needs the staging domain added to its allowed domains.
+
 ## Deploying (Railway)
 
-- `web` builds from `main`. Set the pre-deploy command to `npm run db:migrate:prod`
+- `web` builds from `main` in production and from `staging` in the staging environment. Set the pre-deploy command to `npm run db:migrate:prod`
   (runs `scripts/migrate.mjs` using production dependencies only).
 - Required variables: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `CRON_SECRET`,
   `S3_*`. Optional until configured: `GOOGLE_CLIENT_ID/SECRET` (Google button is hidden
@@ -77,6 +92,31 @@ set up for it. Without this, magic links and notifications never reach those use
   (14-day expiry, purged on sign-out). No other page or API response is cached.
 - Feature flags (server env): `FEATURE_VOLUNTEER_SHIFTS=true` re-enables shift scheduling
   (sign-up, manage shifts, kiosk check-in). Off by default; volunteer roles replace it.
+
+## Stripe Connect setup (partner leagues)
+
+Partner leagues are connected accounts created through **Accounts v2** (`POST /v2/core/accounts`):
+full Stripe Dashboard, Stripe-hosted onboarding, direct charges with the GBYS application fee, and
+the league pays Stripe's fees. Accounts v1 support does not need to be enabled for this. Leagues
+that already have a v1 `acct_` id keep it.
+
+Do this once in each Stripe environment (live, and the sandbox or test mode that staging uses):
+
+1. Activate Connect on the GBYS platform account and complete the platform profile questionnaire
+   (<https://dashboard.stripe.com/connect>).
+2. In the Connect settings, set the brand name, color and icon
+   (<https://dashboard.stripe.com/account/applications/settings>). Stripe-hosted onboarding requires them.
+3. Create the two webhook destinations below. Accounts v2 adds none: connected accounts still send the
+   v1 `account.updated` event to the **Connected accounts** destination, so no Thin destination is needed.
+
+Every `/v1` call and both webhook destinations use API version `2025-02-24.acacia`
+(`STRIPE_API_VERSION`); only the `/v2` onboarding calls send `2026-11-18.endive`
+(`STRIPE_V2_API_VERSION`). `stripe-node` needs Node 20 or newer.
+
+If **Connect Stripe** fails, search the `web` logs for `[stripe-connect]`. A rejected account
+creation usually means step 1 is unfinished, or Stripe has not enabled Accounts v2 for the platform
+(`accounts_v2_access_blocked`; ask Stripe support). Background and test checklist:
+[`docs/STRIPE_ACCOUNTS_V2_PLAN.md`](docs/STRIPE_ACCOUNTS_V2_PLAN.md).
 
 ## Stripe webhooks and family receipts
 

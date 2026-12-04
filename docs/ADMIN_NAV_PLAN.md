@@ -55,7 +55,7 @@ This plan binds the parallel workers. Invariants live in `AGENT_HANDOFF.md`; num
   - **Overview:** Dashboard `/dashboard`
   - **My family:** Household `/household`, Registrations `/registrations`
   - **Volunteer:** Credentials `/volunteer/credentials`, Shifts `/volunteer/shifts`, Hours `/volunteer/hours`
-  - **Programs** (staff or coordinator): My programs `/programs` (staff), Manage shifts `/volunteer/shifts/manage` (coordinator)
+  - **Programs** (staff or coordinator): My programs `/programs` (staff), Manage shifts `/volunteer/shifts/manage` (coordinator), Board meetings `/board` (non-board users; moved here from Overview)
   - **Administration** (board): Overview `/admin`, Users `/admin/users`, Compliance `/admin/compliance`, Hours review `/admin/hours`, Grants `/admin/grants`, Programs `/admin/programs`, Settings `/admin/settings`, Audit log `/admin/audit`
 - Keep the `isActivePath` most-specific-match behaviour, so `/admin` doesn't light up on `/admin/users`.
 

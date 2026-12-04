@@ -14,6 +14,7 @@ import { formatDob } from "@/lib/format";
 import { normalizeSignatureName, signatureNameSchema } from "@/lib/validation/registration";
 import { cn } from "@/lib/utils";
 import { closesLabel, eligibilityLabel, feeLabel } from "./format";
+import { FeeHelp } from "./fee-help";
 import { PayNowButton } from "./pay-now-button";
 
 type Answers = Record<string, string | boolean>;
@@ -368,11 +369,14 @@ export function RegisterStepper({
               </p>
               <p className="mt-1 text-xs leading-relaxed">
                 {state.data.canPayOnline
-                  ? "Pay now by card on a secure Stripe page, or pay your program by cash or check and a coordinator will record it."
+                  ? "Pay now by card with secure Stripe checkout, or pay your program by cash or check and a coordinator will record it."
                   : "Pay your program by cash or check; a coordinator will record it."}
               </p>
             </div>
           )}
+          {state.data.feeCents > 0 && state.data.canRequestFeeHelp ? (
+            <FeeHelp registrationId={state.data.registrationId} canRequest feeHelp={null} />
+          ) : null}
           <div className="flex flex-wrap items-start gap-2.5">
             {state.data.feeCents > 0 && state.data.canPayOnline ? (
               <PayNowButton registrationId={state.data.registrationId} amountCents={state.data.feeCents} size="md" />

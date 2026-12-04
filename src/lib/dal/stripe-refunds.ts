@@ -1,8 +1,8 @@
 import "server-only";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, or, sql } from "drizzle-orm";
 import type Stripe from "stripe";
 import { db, type DbTx } from "@/db";
-import { paymentEvents, programRoles, programs, registrations, seasons, users, athletes } from "@/db/schema";
+import { paymentEvents, programs, registrations, seasons, athletes } from "@/db/schema";
 import { writeAudit } from "@/lib/audit";
 import { sendPaymentDisputeEmail } from "@/lib/email";
 import { formatCents } from "@/lib/format";
@@ -10,6 +10,7 @@ import { getStripe, isStripeEnabled, stripeRequestOptions } from "@/lib/stripe";
 import { reasonSchema } from "@/lib/validation/rosters";
 import { DalError, type SessionContext } from "./context";
 import { postPaymentEventSafely } from "./finance-autopost";
+import { programAdminEmails } from "./program-contacts";
 import { assertProgramReachable, canManageProgram } from "./permissions";
 
 /**
@@ -59,6 +60,7 @@ export async function refundRegistration(
       refundedCents: registrations.refundedCents,
       paymentIntentId: registrations.stripePaymentIntentId,
       stripeAccountId: registrations.stripeAccountId,
+      platformFeeChargedCents: registrations.platformFeeChargedCents,
     })
     .from(registrations)
     .innerJoin(seasons, eq(seasons.id, registrations.seasonId))
@@ -82,10 +84,15 @@ export async function refundRegistration(
     throw new DalError("INVALID", `You can refund at most ${formatCents(remaining)} on this payment.`);
   }
 
-  // The key repeats for a double-submit of the same refund (same amount, same
-  // already-refunded balance) and changes once the webhook records a refund.
-  const idempotencyKey = `refund:${row.id}:${amount}:${row.refundedCents}`;
   if (!isStripeEnabled()) throw new DalError("INVALID", "Stripe is not configured, so card payments cannot be refunded here.");
+  // refund_application_fee only applies to a direct charge on a connected account that carried a
+  // GBYS application fee. Platform charges (GBYS-run programs) have none, and Stripe rejects the flag there.
+  const refundsApplicationFee = row.stripeAccountId !== null && (row.platformFeeChargedCents ?? 0) > 0;
+  // The key repeats for a double-submit of the same refund (same amount, same already-refunded
+  // balance) and changes once the webhook records a refund. It also encodes the request shape
+  // (application-fee flag): Stripe rejects a reused key whose parameters differ, which is what
+  // happened to a retry after the fee flag was fixed.
+  const idempotencyKey = `refund:${row.id}:${amount}:${row.refundedCents}:fee${refundsApplicationFee ? 1 : 0}`;
   let refund: Stripe.Refund;
   try {
     refund = await getStripe().refunds.create(
@@ -93,7 +100,7 @@ export async function refundRegistration(
         payment_intent: row.paymentIntentId,
         amount,
         reason: "requested_by_customer",
-        refund_application_fee: true,
+        ...(refundsApplicationFee ? { refund_application_fee: true } : {}),
         metadata: { registrationId: row.id, requestedBy: ctx.userId },
       },
       { ...stripeRequestOptions(row.stripeAccountId), idempotencyKey }
@@ -295,20 +302,6 @@ export async function handleChargeRefunded(
   // Only a refund this event actually recorded is worth an email (redeliveries record none).
   if (newlyRefundedCents <= 0) return null;
   return { registrationId: reg.id, newlyRefundedCents, totalRefundedCents: refundedCents, fullyRefunded };
-}
-
-async function programAdminEmails(tx: DbTx, programId: string): Promise<string[]> {
-  const admins = await tx
-    .selectDistinct({ email: users.email })
-    .from(programRoles)
-    .innerJoin(users, eq(users.id, programRoles.userId))
-    .where(and(eq(programRoles.programId, programId), eq(programRoles.role, "program_admin"), isNull(users.deletedAt)));
-  if (admins.length > 0) return admins.map((a) => a.email);
-  const board = await tx
-    .select({ email: users.email })
-    .from(users)
-    .where(and(inArray(users.orgRole, ["super_admin", "board_member"]), isNull(users.deletedAt)));
-  return board.map((b) => b.email);
 }
 
 /**

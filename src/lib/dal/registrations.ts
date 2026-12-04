@@ -6,6 +6,7 @@ import {
   householdGuardians,
   programs,
   registrations,
+  scholarshipRequests,
   seasons,
   signedWaivers,
   teamPlayers,
@@ -23,6 +24,8 @@ import { DalError, type SessionContext } from "./context";
 import { setConsentFromRegistration } from "./email-preferences";
 import { canViewSeasonRoster } from "./permissions";
 import { notifyRegistrationSubmitted } from "./registration-notifications";
+import { closePendingScholarshipRequestTx } from "./scholarship-close";
+import { scholarshipIneligibleReason } from "@/lib/scholarship-rules";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function assertUuid(id: string, what = "record"): void {
@@ -79,6 +82,8 @@ export interface SubmitResult {
   paymentStatus: "unpaid" | "paid";
   /** True when a card payment can be started right now (route ready, fee > 0). */
   canPayOnline: boolean;
+  /** Fee > 0, so the family can ask the program for help with it. */
+  canRequestFeeHelp: boolean;
   athleteName: string;
   seasonName: string;
   programName: string;
@@ -98,6 +103,10 @@ export interface MyRegistration {
   paymentStatus: "unpaid" | "pending" | "paid" | "waived_scholarship" | "refunded";
   /** Unpaid, live, fee > 0, guardian can register, and the program's card route is ready. */
   canPayOnline: boolean;
+  /** The guardian may ask the program for help with the fee (unpaid, live, fee > 0, none already waiting). */
+  canRequestFeeHelp: boolean;
+  /** Latest fee-help request while it matters to the family: waiting, or declined. Approved shows as "Nothing due". */
+  feeHelp: { id: string; status: "pending" | "declined" } | null;
   /** Current Stripe Checkout session (lets the return page tell which registration it is about). */
   checkoutSessionId: string | null;
   createdAt: Date;
@@ -629,6 +638,7 @@ export async function submitRegistration(
         feeCents: season.baseFeeCents,
         paymentStatus: free ? ("paid" as const) : ("unpaid" as const),
         canPayOnline: !free && paymentRouteFor(program!).ready,
+        canRequestFeeHelp: !free,
         athleteName: `${athlete.firstName} ${athlete.lastName}`,
         seasonName: season.name,
         programName: program!.name,
@@ -681,10 +691,29 @@ export async function listMyRegistrations(ctx: SessionContext): Promise<MyRegist
     .leftJoin(waiverVersions, eq(waiverVersions.id, signedWaivers.waiverVersionId))
     .orderBy(desc(registrations.createdAt));
 
+  // Latest request per registration (newest first), so a re-request after a decline wins.
+  const requests = rows.length
+    ? await db
+        .select({
+          id: scholarshipRequests.id,
+          registrationId: scholarshipRequests.registrationId,
+          status: scholarshipRequests.status,
+        })
+        .from(scholarshipRequests)
+        .where(inArray(scholarshipRequests.registrationId, rows.map((r) => r.id)))
+        .orderBy(desc(scholarshipRequests.createdAt))
+    : [];
+  const latestRequest = new Map<string, { id: string; status: (typeof requests)[number]["status"] }>();
+  for (const q of requests) if (!latestRequest.has(q.registrationId)) latestRequest.set(q.registrationId, { id: q.id, status: q.status });
+
   const today = utcToLaDateInput(new Date());
   return rows.map((r) => {
     const cancelled = !!r.deletedAt;
     const block = cancelled ? null : withdrawBlock(r, today);
+    const latest = latestRequest.get(r.id) ?? null;
+    const feeHelp = !cancelled && latest && (latest.status === "pending" || latest.status === "declined") && r.paymentStatus === "unpaid"
+      ? { id: latest.id, status: latest.status }
+      : null;
     return {
       id: r.id,
       programName: r.programName,
@@ -699,6 +728,15 @@ export async function listMyRegistrations(ctx: SessionContext): Promise<MyRegist
       paymentStatus: r.paymentStatus,
       canPayOnline:
         !cancelled && r.canRegister && r.paymentStatus === "unpaid" && r.feeCents > 0 && paymentRouteFor(r).ready,
+      canRequestFeeHelp:
+        scholarshipIneligibleReason({
+          cancelled,
+          canRegister: r.canRegister,
+          paymentStatus: r.paymentStatus,
+          feeCents: r.feeCents,
+          hasPendingRequest: feeHelp?.status === "pending",
+        }) === null,
+      feeHelp,
       checkoutSessionId: cancelled ? null : r.checkoutSessionId,
       createdAt: r.createdAt,
       waiver: r.wName && r.wSignedAt && r.wVersion
@@ -773,6 +811,7 @@ export async function withdrawRegistration(ctx: SessionContext, registrationId: 
       .update(teamPlayers)
       .set({ removedAt: new Date(), removedByUserId: ctx.userId })
       .where(and(eq(teamPlayers.registrationId, reg.id), isNull(teamPlayers.removedAt)));
+    await closePendingScholarshipRequestTx(tx, reg.id, ctx.userId, "cancelled");
     await writeAudit(
       {
         actorUserId: ctx.userId,

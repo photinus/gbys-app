@@ -19,6 +19,8 @@
 - **Background Checks:** Manual credential verification vault (primarily **First Advantage** via Cal Ripken / Babe Ruth partner portal, plus USA Wrestling / NCSI equivalents). **Do NOT collect or store SSNs or raw criminal reports.**
 - **SMS:** Deferred to Phase 3. Keep `phone` and `smsOptIn` fields on `users` and design notifications around a `channel` enum (`email`, `sms`, `in_app`).
 
+- **Environments & Release Flow:** Railway `production` (deploys `main`) and `staging` (deploys the `staging` branch, `test-app.goldbeachyouthsports.org`). Test every build on staging before merging `staging` into `main`. Config and secrets are per environment; staging uses test-mode Stripe keys and never production data.
+
 ---
 
 ## 3. Core Architectural Invariants (DO NOT VIOLATE)

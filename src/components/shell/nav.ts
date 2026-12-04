@@ -102,7 +102,8 @@ export interface NavOptions {
  * Grouped sidebar navigation for a role. Empty groups are dropped. Board users get a
  * non-collapsible "Administration" heading (links to /admin) followed by four collapsible
  * admin sections; they reach program hubs via Administration > Programs and the board via
- * /admin/board, so "Program hubs" and "Board meetings" are not repeated for them.
+ * /admin/board, so "Program hubs" and "Board meetings" are not repeated for them. Everyone else
+ * finds "Board meetings" at the end of the "Programs & teams" section, not in Overview.
  */
 export function getNavGroups(orgRole: OrgRole, opts: NavOptions = {}): NavGroup[] {
   const board = orgRole === "super_admin" || orgRole === "board_member";
@@ -115,6 +116,7 @@ export function getNavGroups(orgRole: OrgRole, opts: NavOptions = {}): NavGroup[
     ...(coordinator
       ? [{ label: "Manage shifts", href: "/volunteer/shifts/manage", icon: "checkin" as const }]
       : []),
+    ...(!board ? [{ label: "Board meetings", href: "/board", icon: "board" as const }] : []),
   ];
 
   const admin = (id: string, title: string, icon: GroupIconKey, items: NavItem[]): NavGroup => ({
@@ -134,7 +136,6 @@ export function getNavGroups(orgRole: OrgRole, opts: NavOptions = {}): NavGroup[
       collapsible: false,
       items: [
         { label: "Dashboard", href: "/dashboard", icon: "dashboard" },
-        ...(board ? [] : [{ label: "Board meetings", href: "/board", icon: "board" as const }]),
         ...(opts.isSeatedDirector ? [{ label: "My votes", href: "/board/votes", icon: "boardVotes" as const }] : []),
       ],
     },
