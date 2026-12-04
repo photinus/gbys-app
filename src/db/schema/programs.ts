@@ -40,7 +40,7 @@ export const programs = pgTable("programs", {
   description: text("description"),
   isIndependentPartner: boolean("is_independent_partner").notNull().default(false),
   stripeAccountId: text("stripe_account_id"), // Null = routes to primary GBYS Stripe account
-  // = charges_enabled && details_submitted on the connected (Standard) account; synced by account.updated.
+  // = charges_enabled && details_submitted on the connected account; synced by account.updated.
   stripeOnboardingComplete: boolean("stripe_onboarding_complete").notNull().default(false),
   stripeChargesEnabled: boolean("stripe_charges_enabled").notNull().default(false),
   stripeDetailsSubmitted: boolean("stripe_details_submitted").notNull().default(false),
